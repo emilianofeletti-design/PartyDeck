@@ -54,10 +54,13 @@ interface PrizeRecord {
   winnerPlayerId: string | null;
   winningNumbers: number[];
   cardId: string | null;
+  cardSerialLabel?: string | null;
 }
 
 interface FirestoreCardRecord {
   id: string;
+  serialNumber: number;
+  seriesNumber: number;
   playerId: string;
   playerName: string;
   r0: number[];
@@ -83,6 +86,8 @@ interface TombolaState {
   cardCost: number;
   maxCardsPerPlayer: number;
   autoBeanMode: boolean;
+  deckSeed: number;
+  nextSerialNumber: number;
   tokensByPlayer: Record<string, number>;
   tabelloneOwnerId: string | null;
   tabelloneMarked: number[];
@@ -157,7 +162,155 @@ const TABELLONE_BLOCKS: number[][][] = [
 
 const DEFAULT_STARTING_TOKENS = 100;
 const DEFAULT_CARD_COST = 10;
-const DEFAULT_MAX_CARDS = 3;
+const DEFAULT_MAX_CARDS = 10;
+const MAX_DECK_SERIAL = 96; // 16 Serie classiche da 6 cartelle ciascuna
+
+function formatCardSerial(serialNumber: number): string {
+  return `N° ${String(serialNumber).padStart(2, '0')}`;
+}
+
+function formatCardFullLabel(card: FirestoreCardRecord, fallbackIdx: number): string {
+  const sn = typeof card.serialNumber === 'number' && card.serialNumber > 0 ? card.serialNumber : fallbackIdx + 1;
+  const ser =
+    typeof card.seriesNumber === 'number' && card.seriesNumber > 0
+      ? card.seriesNumber
+      : Math.floor((sn - 1) / 6) + 1;
+  return `Cartella ${formatCardSerial(sn)} · Serie ${ser}`;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithRng<T>(arr: T[], rng: () => number): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// Genera una Serie autentica di 6 cartelle napoletane: contiene TUTTI i 90 numeri (1–90) senza alcuna ripetizione
+function generateSixCardSeriesGrids(deckSeed: number, seriesNumber: number): number[][][] {
+  const rng = mulberry32((deckSeed ^ Math.imul(seriesNumber, 2654435761)) >>> 0);
+  const colSizes = [9, 10, 10, 10, 10, 10, 10, 10, 11];
+  const counts: number[][] = Array.from({ length: 6 }, () => Array(9).fill(1));
+  const cardDeficit = Array(6).fill(6);
+
+  for (let c = 0; c < 9; c++) {
+    const extra = colSizes[c] - 6;
+    const order = shuffleWithRng([0, 1, 2, 3, 4, 5], rng).sort(
+      (a, b) => cardDeficit[b] - cardDeficit[a]
+    );
+    for (let i = 0; i < extra; i++) {
+      const cardIdx = order[i];
+      counts[cardIdx][c] += 1;
+      cardDeficit[cardIdx] -= 1;
+    }
+  }
+
+  for (let step = 0; step < 36; step++) {
+    const c1 = Math.floor(rng() * 6);
+    const c2 = Math.floor(rng() * 6);
+    if (c1 === c2) continue;
+    const colA = Math.floor(rng() * 9);
+    const colB = Math.floor(rng() * 9);
+    if (colA === colB) continue;
+    if (
+      counts[c1][colA] < 3 &&
+      counts[c1][colB] > 0 &&
+      counts[c2][colA] > 0 &&
+      counts[c2][colB] < 3
+    ) {
+      counts[c1][colA]++;
+      counts[c1][colB]--;
+      counts[c2][colA]--;
+      counts[c2][colB]++;
+    }
+  }
+
+  const colPools: number[][] = colSizes.map((_, col) => {
+    const min = col === 0 ? 1 : col * 10;
+    const max = col === 8 ? 90 : col * 10 + 9;
+    const pool: number[] = [];
+    for (let n = min; n <= max; n++) pool.push(n);
+    return shuffleWithRng(pool, rng);
+  });
+  const colCursor = Array(9).fill(0);
+
+  return counts.map((cardColCounts) => {
+    const grid: number[][] = [Array(9).fill(-1), Array(9).fill(-1), Array(9).fill(-1)];
+    const rowRemaining = [5, 5, 5];
+
+    const colOrder = shuffleWithRng([0, 1, 2, 3, 4, 5, 6, 7, 8], rng).sort(
+      (a, b) => cardColCounts[b] - cardColCounts[a]
+    );
+
+    for (const col of colOrder) {
+      const k = cardColCounts[col];
+      if (k === 0) continue;
+
+      const nums = colPools[col]
+        .slice(colCursor[col], colCursor[col] + k)
+        .sort((a, b) => a - b);
+      colCursor[col] += k;
+
+      const chosenRows = shuffleWithRng([0, 1, 2], rng)
+        .sort((a, b) => rowRemaining[b] - rowRemaining[a])
+        .slice(0, k)
+        .sort((a, b) => a - b);
+
+      chosenRows.forEach((r, idx) => {
+        grid[r][col] = nums[idx];
+        rowRemaining[r] -= 1;
+      });
+    }
+
+    return grid;
+  });
+}
+
+function createCardFromDeck(
+  deckSeed: number,
+  serialNumber: number,
+  roundNumber: number,
+  playerId: string,
+  playerName: string
+): FirestoreCardRecord {
+  const seriesNumber = Math.floor((serialNumber - 1) / 6) + 1;
+  const slotInSeries = (serialNumber - 1) % 6;
+  const seriesGrids = generateSixCardSeriesGrids(deckSeed, seriesNumber);
+  const grid = seriesGrids[slotInSeries];
+
+  return {
+    id: `R${roundNumber}-SN${String(serialNumber).padStart(2, '0')}-${playerId.slice(0, 6)}`,
+    serialNumber,
+    seriesNumber,
+    playerId,
+    playerName,
+    r0: grid[0],
+    r1: grid[1],
+    r2: grid[2],
+    marked: [],
+  };
+}
+
+function allocateNextSerial(usedCards: FirestoreCardRecord[], startCursor: number): number | null {
+  const usedSet = new Set(usedCards.map((c) => c.serialNumber));
+  for (let offset = 0; offset < MAX_DECK_SERIAL; offset++) {
+    const candidate = ((startCursor - 1 + offset) % MAX_DECK_SERIAL) + 1;
+    if (!usedSet.has(candidate)) return candidate;
+  }
+  return null;
+}
 
 function buildPrizesForPot(pot: number, existing?: PrizeRecord[]): PrizeRecord[] {
   const safePot = Math.max(0, Math.round(pot));
@@ -187,53 +340,9 @@ function buildPrizesForPot(pot: number, existing?: PrizeRecord[]): PrizeRecord[]
       winnerPlayerId: prev?.winnerPlayerId ?? null,
       winningNumbers: prev?.winningNumbers ?? [],
       cardId: prev?.cardId ?? null,
+      cardSerialLabel: prev?.cardSerialLabel ?? null,
     };
   });
-}
-
-function generateCardRecord(id: string, playerId: string, playerName: string): FirestoreCardRecord {
-  const grid: number[][] = [
-    Array(9).fill(-1),
-    Array(9).fill(-1),
-    Array(9).fill(-1),
-  ];
-
-  const rowCols: number[][] = [[], [], []];
-  for (let r = 0; r < 3; r++) {
-    const available = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-    for (let i = available.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [available[i], available[j]] = [available[j], available[i]];
-    }
-    rowCols[r] = available.slice(0, 5).sort((a, b) => a - b);
-  }
-
-  for (let col = 0; col < 9; col++) {
-    const min = col === 0 ? 1 : col * 10;
-    const max = col === 8 ? 90 : col * 10 + 9;
-    const pool: number[] = [];
-    for (let n = min; n <= max; n++) pool.push(n);
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-
-    const activeRows = [0, 1, 2].filter((r) => rowCols[r].includes(col));
-    const chosen = pool.slice(0, activeRows.length).sort((a, b) => a - b);
-    activeRows.forEach((r, idx) => {
-      grid[r][col] = chosen[idx];
-    });
-  }
-
-  return {
-    id,
-    playerId,
-    playerName,
-    r0: grid[0],
-    r1: grid[1],
-    r2: grid[2],
-    marked: [],
-  };
 }
 
 function getCardNumbers(card: FirestoreCardRecord): number[] {
@@ -272,7 +381,10 @@ function createInitialTombolaState(
     }
   });
 
-  // In locale, i bot comprano automaticamente cartelle pronte per il turno
+  const deckSeed = Math.floor(1 + Math.random() * 900_000_000);
+  let nextSerialNumber = 1;
+
+  // In locale, i bot comprano automaticamente cartelle con numero di serie unico
   const cards: FirestoreCardRecord[] = [];
   const readyPlayers: string[] = [];
   let potTokens = 0;
@@ -282,8 +394,11 @@ function createInitialTombolaState(
     const affordable = Math.floor((tokensByPlayer[p.id] ?? 0) / cardCost);
     const botCount = Math.min(2, maxCardsPerPlayer, affordable);
     if (botCount > 0) {
-      for (let i = 1; i <= botCount; i++) {
-        cards.push(generateCardRecord(`${p.id}-R${roundNumber}-C${i}`, p.id, p.name));
+      for (let i = 0; i < botCount; i++) {
+        const sn = allocateNextSerial(cards, nextSerialNumber);
+        if (sn === null) break;
+        cards.push(createCardFromDeck(deckSeed, sn, roundNumber, p.id, p.name));
+        nextSerialNumber = (sn % MAX_DECK_SERIAL) + 1;
       }
       tokensByPlayer[p.id] -= botCount * cardCost;
       potTokens += botCount * cardCost;
@@ -299,6 +414,8 @@ function createInitialTombolaState(
     cardCost,
     maxCardsPerPlayer,
     autoBeanMode,
+    deckSeed,
+    nextSerialNumber,
     tokensByPlayer,
     tabelloneOwnerId: null,
     tabelloneMarked: [],
@@ -309,8 +426,8 @@ function createInitialTombolaState(
     potTokens,
     announcement:
       roundNumber === 1
-        ? 'Ogni giocatore sceglie le proprie cartelle (oppure prende il Tabellone) prima di iniziare.'
-        : `Turno #${roundNumber}: acquista le nuove cartelle con i tuoi gettoni rimasti.`,
+        ? 'Scegli fino a 10 cartelle numerate in serie (oppure prendi il Tabellone) prima di iniziare.'
+        : `Turno #${roundNumber}: acquista le nuove cartelle numerate con i tuoi gettoni rimasti.`,
     drawSeq: 0,
     lastPrizeClaim: null,
   };
@@ -409,7 +526,7 @@ function findClaimablePrizeForPlayer(
 
   const boards: CheckBoard[] = myCards.map((c, idx) => ({
     id: c.id,
-    label: `Cartella #${idx + 1}`,
+    label: formatCardFullLabel(c, idx),
     rows: getCardRows(c),
     markedSet: new Set(c.marked),
   }));
@@ -480,6 +597,7 @@ function applyPrizeClaim(
           winnerPlayerId: playerId,
           winningNumbers: candidate.winningNumbers,
           cardId: candidate.cardId,
+          cardSerialLabel: candidate.cardLabel,
         }
       : pr
   );
@@ -1084,6 +1202,9 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
       let nextPot = curr.potTokens;
       let nextReady = [...curr.readyPlayers];
 
+      let nextDeckSeed = curr.deckSeed || Math.floor(1 + Math.random() * 900_000_000);
+      let nextSerial = curr.nextSerialNumber || 1;
+
       if (shouldRefundDraft) {
         if (updates.startingTokens !== undefined && curr.roundNumber === 1) {
           players.forEach((p) => {
@@ -1103,14 +1224,19 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
         nextTabelloneOwner = null;
         nextPot = 0;
         nextReady = [];
+        nextDeckSeed = Math.floor(1 + Math.random() * 900_000_000);
+        nextSerial = 1;
 
         // Ricompra automaticamente per i bot locali al nuovo prezzo
         players.forEach((p) => {
           if (!p.isBot) return;
           const affordable = Math.floor((nextTokens[p.id] ?? 0) / nextCardCost);
           const botCount = Math.min(2, nextMaxCards, affordable);
-          for (let i = 1; i <= botCount; i++) {
-            nextCards.push(generateCardRecord(`${p.id}-R${curr.roundNumber}-C${i}`, p.id, p.name));
+          for (let i = 0; i < botCount; i++) {
+            const sn = allocateNextSerial(nextCards, nextSerial);
+            if (sn === null) break;
+            nextCards.push(createCardFromDeck(nextDeckSeed, sn, curr.roundNumber, p.id, p.name));
+            nextSerial = (sn % MAX_DECK_SERIAL) + 1;
           }
           if (botCount > 0) {
             nextTokens[p.id] -= botCount * nextCardCost;
@@ -1141,6 +1267,8 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           startingTokens: nextStarting,
           cardCost: nextCardCost,
           maxCardsPerPlayer: nextMaxCards,
+          deckSeed: nextDeckSeed,
+          nextSerialNumber: nextSerial,
           tokensByPlayer: nextTokens,
           cards: nextCards,
           tabelloneOwnerId: nextTabelloneOwner,
@@ -1153,14 +1281,17 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     });
   };
 
-  const handleBuyCard = () => {
-    if (state.phase !== 'BUYING') return;
-    if (myCards.length >= state.maxCardsPerPlayer) {
-      setLocalErrorNotice(`Hai già raggiunto il limite di ${state.maxCardsPerPlayer} cartelle.`);
+  const handleBuyCards = (quantity: number = 1) => {
+    if (state.phase !== 'BUYING' || quantity < 1) return;
+    if (myCards.length + quantity > state.maxCardsPerPlayer) {
+      setLocalErrorNotice(`Puoi possedere al massimo ${state.maxCardsPerPlayer} cartelle in questo turno.`);
       return;
     }
-    if (myTokens < state.cardCost) {
-      setLocalErrorNotice(`Servono ${state.cardCost} gettoni per acquistare un'altra cartella.`);
+    const totalCost = state.cardCost * quantity;
+    if (myTokens < totalCost) {
+      setLocalErrorNotice(
+        `Servono ${totalCost} gettoni per acquistare ${quantity === 1 ? "un'altra cartella" : `${quantity} cartelle`}.`
+      );
       return;
     }
 
@@ -1169,31 +1300,61 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
       if (curr.phase !== 'BUYING') return null;
       const existingMyCards = curr.cards.filter((c) => c.playerId === viewerId);
       const balance = curr.tokensByPlayer[viewerId] ?? curr.startingTokens;
-      if (existingMyCards.length >= curr.maxCardsPerPlayer || balance < curr.cardCost) {
+      const cost = curr.cardCost * quantity;
+      if (existingMyCards.length + quantity > curr.maxCardsPerPlayer || balance < cost) {
         return null;
       }
 
-      const nextCardIndex = existingMyCards.length + 1;
-      const newCard = generateCardRecord(
-        `${viewerId}-R${curr.roundNumber}-C${nextCardIndex}-${Date.now().toString(36).slice(-3)}`,
-        viewerId,
-        actorName
-      );
-      const nextPot = curr.potTokens + curr.cardCost;
+      const seed = curr.deckSeed || Math.floor(1 + Math.random() * 900_000_000);
+      let cursor = curr.nextSerialNumber || 1;
+      const added: FirestoreCardRecord[] = [];
+      const workingCards = [...curr.cards];
+
+      // Se si acquista una Serie completa da 6, allineiamo l'inizio alla prima serie completamente libera
+      if (quantity === 6) {
+        const usedSet = new Set(workingCards.map((c) => c.serialNumber));
+        for (let s = 1; s <= 16; s++) {
+          const startSn = (s - 1) * 6 + 1;
+          const allFree = [0, 1, 2, 3, 4, 5].every((off) => !usedSet.has(startSn + off));
+          if (allFree) {
+            cursor = startSn;
+            break;
+          }
+        }
+      }
+
+      for (let i = 0; i < quantity; i++) {
+        const sn = allocateNextSerial(workingCards, cursor);
+        if (sn === null) return null;
+        const card = createCardFromDeck(seed, sn, curr.roundNumber, viewerId, actorName);
+        workingCards.push(card);
+        added.push(card);
+        cursor = (sn % MAX_DECK_SERIAL) + 1;
+      }
+
+      const nextPot = curr.potTokens + cost;
       const nextTokens = {
         ...curr.tokensByPlayer,
-        [viewerId]: balance - curr.cardCost,
+        [viewerId]: balance - cost,
       };
+      const firstSn = formatCardSerial(added[0].serialNumber);
+      const lastSn = formatCardSerial(added[added.length - 1].serialNumber);
+      const msg =
+        quantity === 1
+          ? `${actorName} ha acquistato la cartella ${firstSn} · Serie ${added[0].seriesNumber} (-${cost} gettoni).`
+          : `${actorName} ha acquistato ${quantity} cartelle (${firstSn}–${lastSn}, -${cost} gettoni).`;
 
       return {
         next: {
           ...curr,
-          cards: [...curr.cards, newCard],
+          deckSeed: seed,
+          nextSerialNumber: cursor,
+          cards: workingCards,
           tokensByPlayer: nextTokens,
           potTokens: nextPot,
           prizes: buildPrizesForPot(nextPot),
           readyPlayers: curr.readyPlayers.filter((id) => id !== viewerId),
-          announcement: `${actorName} ha acquistato la cartella #${nextCardIndex} (-${curr.cardCost} gettoni).`,
+          announcement: msg,
         },
         onCommitted: () => tabletopSound.playCoinClink(),
       };
@@ -1632,13 +1793,16 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     [players, state.tokensByPlayer, state.startingTokens, state.cardCost]
   );
 
-  // Conta cartelle per giocatore (solo il conteggio, mai i numeri altrui!)
-  const cardCountByPlayer = useMemo(() => {
-    const counts: Record<string, number> = {};
+  // Conta cartelle e raccoglie i numeri di serie per giocatore (mai i 15 numeri interni!)
+  const serialsByPlayer = useMemo(() => {
+    const map: Record<string, number[]> = {};
     state.cards.forEach((c) => {
-      counts[c.playerId] = (counts[c.playerId] || 0) + 1;
+      if (!map[c.playerId]) map[c.playerId] = [];
+      if (typeof c.serialNumber === 'number') {
+        map[c.playerId].push(c.serialNumber);
+      }
     });
-    return counts;
+    return map;
   }, [state.cards]);
 
   // Mostra il Tabellone interattivo completo al Tabelloniere (o all'Host se il Tabellone è libero/neutrale)
@@ -1888,7 +2052,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                 <div className="space-y-1">
                   <span className="block text-[11px] text-stone-400">Max Cartelle / Giocatore</span>
                   <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
-                    {[1, 2, 3, 4, 6].map((maxC) => (
+                    {[2, 4, 6, 8, 10].map((maxC) => (
                       <button
                         key={maxC}
                         onClick={() => handleUpdateRoomConfig({ maxCardsPerPlayer: maxC })}
@@ -1955,11 +2119,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       Le tue cartelle personali ({myCards.length} / {state.maxCardsPerPlayer})
                     </div>
                     <div className="text-xs text-stone-300">
-                      Ogni cartella costa <strong className="font-mono-num text-amber-300">{state.cardCost} gettoni</strong> · solo tu potrai vederle.
+                      <strong className="font-mono-num text-amber-300">{state.cardCost} gettoni</strong> a cartella · numero di serie unico · 1 Serie da 6 copre tutti i 90 numeri.
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={handleRemoveCard}
                       disabled={myCards.length === 0}
@@ -1972,13 +2136,26 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       {myCards.length}
                     </span>
                     <button
-                      onClick={handleBuyCard}
+                      onClick={() => handleBuyCards(1)}
                       disabled={myCards.length >= state.maxCardsPerPlayer || myTokens < state.cardCost}
-                      className="inline-flex items-center gap-1.5 px-4 h-10 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-35 text-stone-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-35 text-stone-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Compra ({state.cardCost})</span>
+                      <span>+1 ({state.cardCost})</span>
                     </button>
+                    {state.maxCardsPerPlayer >= 6 && (
+                      <button
+                        onClick={() => handleBuyCards(6)}
+                        disabled={
+                          myCards.length + 6 > state.maxCardsPerPlayer ||
+                          myTokens < state.cardCost * 6
+                        }
+                        title="Acquista una Serie completa di 6 cartelle consecutive con tutti i 90 numeri senza doppioni"
+                        className="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-35 text-white font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <span>+ Serie da 6 ({state.cardCost * 6})</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2031,8 +2208,12 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       {myCards.map((card, idx) => (
                         <div key={card.id} className="rounded-lg tombola-paper-card p-3">
                           <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-amber-900/30 text-xs font-bold text-stone-900">
-                            <span>Cartella #{idx + 1}</span>
-                            <span className="font-mono-num text-amber-900">15 numeri</span>
+                            <span className="font-mono-num text-red-900">
+                              {formatCardSerial(card.serialNumber || idx + 1)}
+                            </span>
+                            <span className="font-mono-num text-amber-900">
+                              Serie {card.seriesNumber || Math.floor(idx / 6) + 1}
+                            </span>
                           </div>
                           <div className="space-y-1">
                             {[card.r0, card.r1, card.r2].map((row, rIdx) => (
@@ -2105,9 +2286,16 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                 <div className="divide-y divide-stone-800/80">
                   {players.map((p) => {
                     const bal = state.tokensByPlayer[p.id] ?? state.startingTokens;
-                    const count = cardCountByPlayer[p.id] || 0;
+                    const pSerials = serialsByPlayer[p.id] || [];
+                    const count = pSerials.length;
                     const ownsTab = state.tabelloneOwnerId === p.id;
                     const ready = state.readyPlayers.includes(p.id);
+                    const serialSummary =
+                      count === 0
+                        ? ''
+                        : count <= 3
+                        ? pSerials.map(formatCardSerial).join(', ')
+                        : `${formatCardSerial(pSerials[0])}…${formatCardSerial(pSerials[count - 1])}`;
                     return (
                       <div key={p.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                         <div className="min-w-0">
@@ -2118,12 +2306,13 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                               {p.id === viewerId ? ' (Tu)' : ''}
                             </span>
                           </div>
-                          <div className="text-xs text-stone-400 mt-0.5">
+                          <div className="text-xs text-stone-400 mt-0.5 truncate">
                             {ownsTab && <span className="text-amber-300">Tabellone</span>}
                             {ownsTab && count > 0 && <span className="mx-1">·</span>}
                             {count > 0 && (
                               <span>
-                                {count} {count === 1 ? 'cartella' : 'cartelle'}
+                                {count} {count === 1 ? 'cartella' : 'cartelle'}{' '}
+                                <span className="font-mono-num text-stone-500">({serialSummary})</span>
                               </span>
                             )}
                             {!ownsTab && count === 0 && <span>Nessuna cartella</span>}
@@ -2544,6 +2733,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                               <div className="font-semibold text-amber-300 truncate">
                                 {pr.winnerName}
                               </div>
+                              {pr.cardSerialLabel && (
+                                <div className="text-[10px] font-mono-num text-amber-200/80 truncate mt-0.5">
+                                  {pr.cardSerialLabel.replace('Cartella ', '')}
+                                </div>
+                              )}
                               <div className="text-[11px] font-mono-num text-stone-400 truncate mt-0.5">
                                 [{pr.winningNumbers.slice(0, 5).join(', ')}]
                               </div>
@@ -2706,17 +2900,20 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                           openCount > 0 ? 'ring-2 ring-amber-400' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between pb-2 mb-3 border-b-2 border-amber-900/30">
-                          <div>
-                            <span className="text-sm font-display font-bold text-stone-900">
+                        <div className="flex items-center justify-between gap-2 pb-2 mb-3 border-b-2 border-amber-900/30">
+                          <div className="min-w-0 flex items-baseline gap-2">
+                            <span className="text-sm font-display font-bold text-stone-900 truncate">
                               {card.playerName}
                             </span>
-                            <span className="text-xs text-amber-900/75 ml-2 font-mono-num font-semibold">
-                              Cartella #{idx + 1}
+                            <span className="text-xs font-mono-num font-extrabold text-red-900 shrink-0">
+                              {formatCardSerial(card.serialNumber || idx + 1)}
+                            </span>
+                            <span className="text-[11px] font-mono-num text-amber-900/80 shrink-0">
+                              Serie {card.seriesNumber || Math.floor(idx / 6) + 1}
                             </span>
                           </div>
-                          <span className="text-xs font-mono-num font-bold text-red-900">
-                            {markedSet.size}/15 Coperti
+                          <span className="text-xs font-mono-num font-bold text-red-900 shrink-0">
+                            {markedSet.size}/15
                           </span>
                         </div>
 
