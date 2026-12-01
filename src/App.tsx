@@ -71,19 +71,19 @@ const CATALOG_GAMES: GameCatalogItem[] = [
   },
   {
     id: 'RISICO',
-    title: 'Risico · Conquista Globale',
-    subtitle: 'Mappa Tattica, Dadi 3 contro 2 e Obiettivi Segreti',
+    title: 'WarWorld · Conquista Mondiale',
+    subtitle: '42 Territori, 6 Continenti, Dadi 3 contro 3, Mazzo 44 Carte e 14 Obiettivi',
     playersRange: '2–6 Giocatori',
-    duration: '35 min',
+    duration: '40 min',
     category: 'Strategia & Dadi',
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_risico_map_1796120695912.jpg'),
     description:
-      'Schiera le tue armate corazzate su 16 territori strategici e 4 continenti. Lancia 3 dadi rossi contro 2 blu e consulta la tua Carta Obiettivo Segreto in privato direttamente sul tuo smartphone.',
+      'Regolamento completo di conquista mondiale su plancia cartografica a 42 territori e 6 continenti: schieramento iniziale, 3 dadi rossi contro 3 blu, mazzo 44 carte con Tris e 14 obiettivi segreti visibili solo al titolare.',
     rulesSummary: [
-      'Fasi ufficiali: Rinforzo, Attacco coi dadi e Manovra',
-      'Obiettivi Segreti isolati sul telefono di ciascun comandante',
-      'Giocabile online a distanza oppure in locale con Automa Deterministico (0 AI)',
+      '42 territori ufficiali, 6 continenti e mappa cartografica su pergamena',
+      'Lancio dadi 3 vs 3, mazzo 44 carte territorio (Tris) e 14 obiettivi segreti',
+      'Privacy rigorosa delle carte su ogni dispositivo + Automa CPU in locale',
     ],
   },
   {
@@ -488,7 +488,7 @@ export default function App() {
                 activeView === 'RISICO' ? 'text-amber-300 underline' : ''
               }`}
             >
-              Risico
+              WarWorld
             </button>
             <button
               onClick={() => setShowGitHubModal(true)}
@@ -571,6 +571,11 @@ export default function App() {
                 ? (state) => updateRoomGameState(onlineRoom.roomId, state)
                 : undefined
             }
+            onMutateGameState={
+              onlineRoom
+                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
+                : undefined
+            }
             onDealSecret={
               onlineRoom
                 ? (uid, payload) => dealPlayerSecret(onlineRoom.roomId, uid, 'RISICO', payload)
@@ -591,6 +596,11 @@ export default function App() {
                 ? (state) => updateRoomGameState(onlineRoom.roomId, state)
                 : undefined
             }
+            onMutateGameState={
+              onlineRoom
+                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
+                : undefined
+            }
           />
         )}
 
@@ -605,6 +615,11 @@ export default function App() {
             onPushGameState={
               onlineRoom
                 ? (state) => updateRoomGameState(onlineRoom.roomId, state)
+                : undefined
+            }
+            onMutateGameState={
+              onlineRoom
+                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
                 : undefined
             }
             onDealSecret={
@@ -626,6 +641,11 @@ export default function App() {
             onPushGameState={
               onlineRoom
                 ? (state) => updateRoomGameState(onlineRoom.roomId, state)
+                : undefined
+            }
+            onMutateGameState={
+              onlineRoom
+                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
                 : undefined
             }
           />
@@ -1030,7 +1050,7 @@ export default function App() {
                         <li className="py-3 last:pb-0 space-y-1">
                           <div className="text-xs font-mono-num text-amber-400">03. Carte segrete su ogni schermo</div>
                           <p className="text-xs text-stone-300 leading-relaxed">
-                            Cartelle della Tombola, obiettivi di Risico e ruoli di Maschera Veneziana restano privati sul singolo dispositivo.
+                            Cartelle della Tombola, obiettivi di WarWorld e ruoli di Maschera Veneziana restano privati sul singolo dispositivo.
                           </p>
                         </li>
                       </ol>
@@ -1162,7 +1182,7 @@ export default function App() {
               Tombola
             </button>
             <button onClick={() => void handleLaunchGame('RISICO')} className="hover:text-amber-300 cursor-pointer">
-              Risico
+              WarWorld
             </button>
             <button onClick={() => void handleLaunchGame('CODICE_SEGRETO')} className="hover:text-amber-300 cursor-pointer">
               Codice Segreto

@@ -13,6 +13,7 @@ import {
   Cpu,
   Volume2,
   VolumeX,
+  KeyRound,
 } from 'lucide-react';
 import { TablePlayer } from '../types/game';
 import { tabletopSound } from '../utils/soundEffects';
@@ -26,6 +27,9 @@ interface CodiceSegretoGameProps {
   onlineRoom?: OnlineRoomDoc | null;
   currentUid?: string | null;
   onPushGameState?: (state: Record<string, unknown>) => Promise<void>;
+  onMutateGameState?: (
+    mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+  ) => Promise<Record<string, unknown> | null>;
 }
 
 type CardRole = 'RED' | 'BLUE' | 'NEUTRAL' | 'ASSASSIN';
@@ -42,6 +46,19 @@ interface ClueEntry {
   word: string;
   count: number;
   by: string;
+}
+
+// Strictly 9 top-level keys (well below Firestore 30-key limit)
+interface CodiceSegretoState {
+  kind: 'CODICE_SEGRETO';
+  board: WordCard[];
+  activeTeam: TeamSide;
+  clues: ClueEntry[];
+  winnerTeam: TeamSide | null;
+  winReason: string;
+  statusMessage: string;
+  redSpymasterUid: string | null;
+  blueSpymasterUid: string | null;
 }
 
 const ITALIAN_WORD_BANK = [
@@ -85,13 +102,16 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
   onlineRoom,
   currentUid,
   onPushGameState,
+  onMutateGameState,
 }) => {
-  const isOnline = Boolean(onlineRoom && onPushGameState);
+  const isOnline = Boolean(onlineRoom && (onPushGameState || onMutateGameState));
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
 
   const [board, setBoard] = useState<WordCard[]>(() => createFreshBoard());
   const [activeTeam, setActiveTeam] = useState<TeamSide>('RED');
-  const [isSpymasterView, setIsSpymasterView] = useState<boolean>(false);
+  const [redSpymasterUid, setRedSpymasterUid] = useState<string | null>(null);
+  const [blueSpymasterUid, setBlueSpymasterUid] = useState<string | null>(null);
+  const [localSpymasterView, setLocalSpymasterView] = useState<boolean>(false);
   const [confirmSpymasterModal, setConfirmSpymasterModal] = useState<boolean>(false);
   const [clueWord, setClueWord] = useState<string>('');
   const [clueNumber, setClueNumber] = useState<number>(2);
@@ -117,40 +137,61 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     return { redTeam: red, blueTeam: blue };
   }, [players]);
 
-  const pushState = useCallback(
-    async (
-      nextBoard: WordCard[],
-      nextTeam: TeamSide,
-      nextClues: ClueEntry[],
-      nextWinner: TeamSide | null,
-      nextReason: string,
-      nextStatus: string
-    ) => {
-      if (!isOnline || !onPushGameState) return;
-      await onPushGameState({
-        kind: 'CODICE_SEGRETO',
-        board: nextBoard,
-        activeTeam: nextTeam,
-        clues: nextClues,
-        winnerTeam: nextWinner,
-        winReason: nextReason,
-        statusMessage: nextStatus,
-      });
+  const myPlayer = useMemo(
+    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
+    [players, currentUid]
+  );
+
+  const myTeam: TeamSide | null = useMemo(() => {
+    if (!isOnline || !currentUid) return null;
+    if (redTeam.some((p) => p.id === currentUid)) return 'RED';
+    if (blueTeam.some((p) => p.id === currentUid)) return 'BLUE';
+    return null;
+  }, [isOnline, currentUid, redTeam, blueTeam]);
+
+  const myTeamSpymasterUid = myTeam === 'RED' ? redSpymasterUid : myTeam === 'BLUE' ? blueSpymasterUid : null;
+  const amIOnlineSpymaster = Boolean(
+    isOnline && currentUid && (redSpymasterUid === currentUid || blueSpymasterUid === currentUid)
+  );
+  const canClaimSpymasterOnline = Boolean(
+    isOnline && currentUid && myTeam && !myTeamSpymasterUid && !winnerTeam
+  );
+
+  // Online: ONLY the claimed Capospia sees the secret color key on their phone!
+  const isSpymasterView = isOnline ? amIOnlineSpymaster : localSpymasterView;
+
+  const isMyTeamsTurn = !isOnline || myTeam === activeTeam;
+  const myTeamSize = myTeam === 'RED' ? redTeam.length : myTeam === 'BLUE' ? blueTeam.length : 0;
+
+  // Online: operatives tap cards on their team's turn (if team has only 1 player, allow them to play too)
+  const canTapCardsNow = Boolean(
+    !winnerTeam &&
+      (!isOnline || (isMyTeamsTurn && (!amIOnlineSpymaster || myTeamSize <= 1)))
+  );
+
+  // Online: only the active team's Capospia (or active team if unclaimed) can send clues
+  const canSendClueNow = Boolean(
+    !winnerTeam &&
+      (!isOnline ||
+        (isMyTeamsTurn &&
+          (amIOnlineSpymaster || (myTeam === 'RED' && !redSpymasterUid) || (myTeam === 'BLUE' && !blueSpymasterUid))))
+  );
+
+  const commitState = useCallback(
+    async (nextState: CodiceSegretoState) => {
+      if (!isOnline) return;
+      if (onMutateGameState) {
+        await onMutateGameState(() => nextState as unknown as Record<string, unknown>);
+      } else if (onPushGameState) {
+        await onPushGameState(nextState as unknown as Record<string, unknown>);
+      }
     },
-    [isOnline, onPushGameState]
+    [isOnline, onMutateGameState, onPushGameState]
   );
 
   useEffect(() => {
     if (!isOnline || !onlineRoom?.gameState) return;
-    const gs = onlineRoom.gameState as {
-      kind?: string;
-      board?: WordCard[];
-      activeTeam?: TeamSide;
-      clues?: ClueEntry[];
-      winnerTeam?: TeamSide | null;
-      winReason?: string;
-      statusMessage?: string;
-    };
+    const gs = onlineRoom.gameState as Partial<CodiceSegretoState>;
     if (gs.kind !== 'CODICE_SEGRETO') return;
     if (Array.isArray(gs.board)) setBoard(gs.board);
     if (gs.activeTeam) setActiveTeam(gs.activeTeam);
@@ -158,11 +199,15 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     if (gs.winnerTeam !== undefined) setWinnerTeam(gs.winnerTeam);
     if (typeof gs.winReason === 'string') setWinReason(gs.winReason);
     if (typeof gs.statusMessage === 'string') setStatusMessage(gs.statusMessage);
+    if (gs.redSpymasterUid !== undefined) setRedSpymasterUid(gs.redSpymasterUid);
+    if (gs.blueSpymasterUid !== undefined) setBlueSpymasterUid(gs.blueSpymasterUid);
   }, [isOnline, onlineRoom?.gameState]);
 
   const resetGame = useCallback(() => {
+    if (isOnline && !isHost) return;
     const fresh = createFreshBoard();
-    const msg = 'Nuovi 25 fascicoli top-secret disposti sul panno verde. Inizia la Squadra Rossa (9 agenti).';
+    const msg =
+      'Nuovi 25 fascicoli top-secret disposti sul tavolo. Ogni squadra elegge il proprio Capospia dal telefono!';
     tabletopSound.playCardFlip();
     setBoard(fresh);
     setActiveTeam('RED');
@@ -170,11 +215,23 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     setWinnerTeam(null);
     setWinReason('');
     setStatusMessage(msg);
-    setIsSpymasterView(false);
+    setRedSpymasterUid(null);
+    setBlueSpymasterUid(null);
+    setLocalSpymasterView(false);
     if (isOnline) {
-      void pushState(fresh, 'RED', [], null, '', msg);
+      void commitState({
+        kind: 'CODICE_SEGRETO',
+        board: fresh,
+        activeTeam: 'RED',
+        clues: [],
+        winnerTeam: null,
+        winReason: '',
+        statusMessage: msg,
+        redSpymasterUid: null,
+        blueSpymasterUid: null,
+      });
     }
-  }, [isOnline, pushState]);
+  }, [isOnline, isHost, commitState]);
 
   useEffect(() => {
     if (isOnline && isHost) {
@@ -186,6 +243,29 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, isHost]);
 
+  const handleClaimOnlineSpymaster = async () => {
+    if (!isOnline || !currentUid || !myTeam || myTeamSpymasterUid) return;
+    tabletopSound.playCardFlip();
+    setConfirmSpymasterModal(false);
+
+    if (onMutateGameState) {
+      await onMutateGameState((cur) => {
+        const gs = cur as Partial<CodiceSegretoState>;
+        if (gs.kind !== 'CODICE_SEGRETO') return null;
+        if (myTeam === 'RED' && gs.redSpymasterUid) return null;
+        if (myTeam === 'BLUE' && gs.blueSpymasterUid) return null;
+        return {
+          ...gs,
+          redSpymasterUid: myTeam === 'RED' ? currentUid : gs.redSpymasterUid ?? null,
+          blueSpymasterUid: myTeam === 'BLUE' ? currentUid : gs.blueSpymasterUid ?? null,
+          statusMessage: `${myPlayer?.name || 'Un giocatore'} ha assunto il ruolo di Capospia per la Squadra ${
+            myTeam === 'RED' ? 'Rossa' : 'Blu'
+          }.`,
+        };
+      });
+    }
+  };
+
   const redRemaining = useMemo(
     () => board.filter((c) => c.role === 'RED' && !c.revealed).length,
     [board]
@@ -195,46 +275,74 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     [board]
   );
 
+  const redSpyName = useMemo(
+    () => players.find((p) => p.id === redSpymasterUid)?.name || null,
+    [players, redSpymasterUid]
+  );
+  const blueSpyName = useMemo(
+    () => players.find((p) => p.id === blueSpymasterUid)?.name || null,
+    [players, blueSpymasterUid]
+  );
+
   const handleSubmitClue = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = clueWord.trim().toUpperCase().split(/\s+/)[0];
-    if (!cleaned || winnerTeam) return;
+    if (!cleaned || winnerTeam || !canSendClueNow) return;
 
     tabletopSound.playTokenPlace();
-    const currentPlayer = players.find((p) => p.id === currentUid);
     const entry: ClueEntry = {
       team: activeTeam,
       word: cleaned,
       count: clueNumber,
-      by: currentPlayer?.name || (activeTeam === 'RED' ? 'Capospia Rosso' : 'Capospia Blu'),
+      by: myPlayer?.name || (activeTeam === 'RED' ? 'Capospia Rosso' : 'Capospia Blu'),
     };
     const nextClues = [entry, ...clues].slice(0, 12);
     const msg = `Indizio Squadra ${activeTeam === 'RED' ? 'Rossa' : 'Blu'}: "${cleaned}" (${clueNumber} ${
       clueNumber === 1 ? 'parola' : 'parole'
-    }). Toccate i fascicoli sospetti!`;
+    }). Gli operativi possono toccare i fascicoli!`;
 
     setClues(nextClues);
     setClueWord('');
     setStatusMessage(msg);
     if (isOnline) {
-      void pushState(board, activeTeam, nextClues, winnerTeam, winReason, msg);
+      void commitState({
+        kind: 'CODICE_SEGRETO',
+        board,
+        activeTeam,
+        clues: nextClues,
+        winnerTeam,
+        winReason,
+        statusMessage: msg,
+        redSpymasterUid,
+        blueSpymasterUid,
+      });
     }
   };
 
   const handlePassTurn = () => {
-    if (winnerTeam) return;
+    if (winnerTeam || !isMyTeamsTurn) return;
     tabletopSound.playTokenPlace();
     const nextTeam: TeamSide = activeTeam === 'RED' ? 'BLUE' : 'RED';
     const msg = `Turno passato alla Squadra ${nextTeam === 'RED' ? 'Rossa' : 'Blu'}.`;
     setActiveTeam(nextTeam);
     setStatusMessage(msg);
     if (isOnline) {
-      void pushState(board, nextTeam, clues, winnerTeam, winReason, msg);
+      void commitState({
+        kind: 'CODICE_SEGRETO',
+        board,
+        activeTeam: nextTeam,
+        clues,
+        winnerTeam,
+        winReason,
+        statusMessage: msg,
+        redSpymasterUid,
+        blueSpymasterUid,
+      });
     }
   };
 
   const handleRevealCard = (index: number) => {
-    if (winnerTeam) return;
+    if (!canTapCardsNow) return;
     const card = board[index];
     if (!card || card.revealed) return;
 
@@ -297,12 +405,22 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     }
 
     if (isOnline) {
-      void pushState(nextBoard, nextTeam, clues, nextWinner, nextReason, nextMsg);
+      void commitState({
+        kind: 'CODICE_SEGRETO',
+        board: nextBoard,
+        activeTeam: nextTeam,
+        clues,
+        winnerTeam: nextWinner,
+        winReason: nextReason,
+        statusMessage: nextMsg,
+        redSpymasterUid,
+        blueSpymasterUid,
+      });
     }
   };
 
   return (
-    <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Top Game HUD */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
         <div className="flex items-center gap-4">
@@ -315,9 +433,6 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="brass-plaque px-2.5 py-0.5 rounded text-[11px] font-mono-num font-bold tracking-wider uppercase">
-                Dossier 5×5
-              </span>
               <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
                 Codice Segreto · Agenti
               </h1>
@@ -329,33 +444,51 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               )}
             </div>
             <p className="text-xs text-stone-400 mt-0.5">
-              25 Fascicoli Top-Secret su Cartoncino Avorio · Flip 3D e Timbro in Ceralacca · Attenti all&apos;Assassino
+              25 Fascicoli Top-Secret · 1 Capospia per squadra dal proprio telefono · Attenti all&apos;Assassino
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => {
-              if (isSpymasterView) {
-                setIsSpymasterView(false);
-              } else {
-                setConfirmSpymasterModal(true);
-              }
-            }}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isSpymasterView
-                ? 'brass-plaque font-bold'
-                : 'bg-stone-900 border-stone-700 text-amber-300 hover:border-amber-500'
-            }`}
-          >
-            {isSpymasterView ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            <span>{isSpymasterView ? 'Nascondi Chiave Capospia' : 'Chiave Capospia (Segreta)'}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Online: Claim Spymaster for own team (1 per team); Local: Toggle Spymaster view */}
+          {isOnline ? (
+            canClaimSpymasterOnline ? (
+              <button
+                onClick={() => setConfirmSpymasterModal(true)}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-900 border border-amber-500/70 text-amber-300 hover:bg-amber-500/15 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>Diventa Capospia {myTeam === 'RED' ? 'Rosso' : 'Blu'}</span>
+              </button>
+            ) : amIOnlineSpymaster ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg brass-plaque text-xs font-bold whitespace-nowrap shrink-0">
+                <Eye className="w-3.5 h-3.5" />
+                <span>Chiave Capospia Attiva</span>
+              </span>
+            ) : null
+          ) : (
+            <button
+              onClick={() => {
+                if (localSpymasterView) {
+                  setLocalSpymasterView(false);
+                } else {
+                  setConfirmSpymasterModal(true);
+                }
+              }}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                localSpymasterView
+                  ? 'brass-plaque font-bold'
+                  : 'bg-stone-900 border-stone-700 text-amber-300 hover:border-amber-500'
+              }`}
+            >
+              {localSpymasterView ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <span>{localSpymasterView ? 'Nascondi Chiave Capospia' : 'Chiave Capospia (Segreta)'}</span>
+            </button>
+          )}
 
           <button
             onClick={handlePassTurn}
-            disabled={Boolean(winnerTeam)}
+            disabled={Boolean(winnerTeam) || !isMyTeamsTurn}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SkipForward className="w-3.5 h-3.5" />
@@ -370,15 +503,58 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
 
-          <button
-            onClick={resetGame}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Nuovi Dossier</span>
-          </button>
+          {isHost && (
+            <button
+              onClick={resetGame}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Nuovi Dossier</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Per-Phone Identity & Turn Status Bar in Online Mode */}
+      {isOnline && myPlayer && myTeam && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+            isMyTeamsTurn && !winnerTeam
+              ? myTeam === 'RED'
+                ? 'bg-red-950/45 border-red-500/70 text-red-100'
+                : 'bg-blue-950/45 border-blue-500/70 text-blue-100'
+              : 'bg-[#161c18] border-stone-800 text-stone-300'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                myTeam === 'RED' ? 'bg-red-500' : 'bg-blue-500'
+              }`}
+            />
+            <span className="font-semibold text-stone-100">
+              Il tuo telefono: {myPlayer.name}
+            </span>
+            <span className="text-stone-600" aria-hidden="true">·</span>
+            <span className={myTeam === 'RED' ? 'text-red-300 font-semibold' : 'text-blue-300 font-semibold'}>
+              Squadra {myTeam === 'RED' ? 'Rossa' : 'Blu'}
+            </span>
+            <span className="text-stone-600" aria-hidden="true">·</span>
+            <span className="text-amber-300 font-medium">
+              {amIOnlineSpymaster ? 'Capospia (vedi i colori segreti)' : 'Agente Operativo (tocchi i fascicoli)'}
+            </span>
+          </div>
+          <div className="font-mono-num font-bold text-xs">
+            {winnerTeam
+              ? `Vince la Squadra ${winnerTeam === 'RED' ? 'Rossa' : 'Blu'}`
+              : isMyTeamsTurn
+              ? amIOnlineSpymaster
+                ? 'TOCCA A TE: INVIA L’INDIZIO'
+                : 'TOCCA ALLA TUA SQUADRA: TOCCA I FASCICOLI'
+              : `In attesa della Squadra ${activeTeam === 'RED' ? 'Rossa' : 'Blu'}...`}
+          </div>
+        </div>
+      )}
 
       {/* Team Scoreboard & Active Turn Banner */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
@@ -398,6 +574,11 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           <div className="text-xs text-stone-300 mt-1 truncate">
             {redTeam.length > 0 ? redTeam.map((p) => p.name).join(', ') : 'Operativi Rossi'}
           </div>
+          {isOnline && (
+            <div className="text-[11px] text-amber-300/90 mt-1">
+              Capospia: {redSpyName || 'Non ancora scelto'}
+            </div>
+          )}
         </div>
 
         <div className="md:col-span-4 p-4 rounded-xl wood-walnut-frame flex flex-col justify-center text-center">
@@ -423,6 +604,11 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           <div className="text-xs text-stone-300 mt-1 truncate">
             {blueTeam.length > 0 ? blueTeam.map((p) => p.name).join(', ') : 'Operativi Blu'}
           </div>
+          {isOnline && (
+            <div className="text-[11px] text-amber-300/90 mt-1">
+              Capospia: {blueSpyName || 'Non ancora scelto'}
+            </div>
+          )}
         </div>
       </div>
 
@@ -436,7 +622,6 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               const serialNum = String(idx + 1).padStart(2, '0');
               const stampAngle = ((idx * 13) % 14) - 7;
 
-              // Default unrevealed Ivory Dossier Card
               let cardClass =
                 'bg-gradient-to-b from-[#faf3e3] to-[#eadbc0] text-stone-900 border-[#a38052] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-amber-500 hover:-translate-y-0.5';
               let stampBadgeClass = '';
@@ -474,24 +659,21 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                 <button
                   key={`${card.word}-${idx}`}
                   type="button"
-                  disabled={card.revealed || Boolean(winnerTeam)}
+                  disabled={card.revealed || !canTapCardsNow}
                   onClick={() => handleRevealCard(idx)}
                   className={`relative min-h-[88px] sm:min-h-[102px] p-2.5 rounded-xl border-2 flex flex-col justify-between text-center transition-all cursor-pointer disabled:cursor-default overflow-hidden ${cardClass}`}
                 >
-                  {/* Top Dossier Header with Serial & Binder Hole */}
                   <div className="w-full flex items-center justify-between text-[9px] font-mono-num opacity-70 px-0.5">
                     <span>DOSSIER #{serialNum}</span>
                     <span className="w-2 h-2 rounded-full bg-black/25 border border-black/20" />
                   </div>
 
-                  {/* Center Secret Code Word */}
                   <div className="my-auto py-1">
                     <span className="text-xs sm:text-sm font-extrabold tracking-wider block">
                       {card.word}
                     </span>
                   </div>
 
-                  {/* Bottom Stamp / Confidentiality Bar */}
                   {showColor ? (
                     <div
                       style={{ transform: `rotate(${stampAngle}deg)` }}
@@ -522,7 +704,9 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                 Trasmetti Indizio del Capospia
               </h2>
               <p className="text-xs text-stone-400 mt-0.5">
-                Una sola parola + il numero di fascicoli collegati sul tavolo.
+                {isOnline && !canSendClueNow
+                  ? `Solo il Capospia della Squadra ${activeTeam === 'RED' ? 'Rossa' : 'Blu'} può inviare l'indizio in questo turno.`
+                  : 'Una sola parola + il numero di fascicoli collegati sul tavolo.'}
               </p>
             </div>
 
@@ -530,15 +714,17 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               <input
                 type="text"
                 value={clueWord}
+                disabled={!canSendClueNow}
                 onChange={(e) => setClueWord(e.target.value)}
                 placeholder="Parola..."
                 maxLength={22}
-                className="col-span-2 px-3.5 py-2.5 rounded-lg bg-[#14100d] border border-stone-700 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500"
+                className="col-span-2 px-3.5 py-2.5 rounded-lg bg-[#14100d] border border-stone-700 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500 disabled:opacity-45"
               />
               <select
                 value={clueNumber}
+                disabled={!canSendClueNow}
                 onChange={(e) => setClueNumber(Number(e.target.value))}
-                className="px-3 py-2.5 rounded-lg bg-[#14100d] border border-stone-700 text-sm font-mono-num text-amber-300 focus:outline-none focus:border-amber-500"
+                className="px-3 py-2.5 rounded-lg bg-[#14100d] border border-stone-700 text-sm font-mono-num text-amber-300 focus:outline-none focus:border-amber-500 disabled:opacity-45"
                 aria-label="Numero di parole collegate"
               >
                 {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -551,7 +737,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
 
             <button
               type="submit"
-              disabled={!clueWord.trim() || Boolean(winnerTeam)}
+              disabled={!clueWord.trim() || !canSendClueNow}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg brass-plaque disabled:opacity-40 font-bold text-xs transition-all cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
@@ -560,7 +746,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
 
             <button
               type="button"
-              disabled={Boolean(winnerTeam)}
+              disabled={!canSendClueNow}
               onClick={() => {
                 const auto = computeDeterministicSpymasterClue(board, activeTeam);
                 tabletopSound.playTokenPlace();
@@ -568,10 +754,10 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                   team: activeTeam,
                   word: auto.clueWord,
                   count: auto.count,
-                  by: 'Algoritmo Deterministico',
+                  by: 'Motore Locale',
                 };
                 const nextClues = [entry, ...clues].slice(0, 12);
-                const msg = `Indizio Algoritmo Deterministico (${
+                const msg = `Indizio Suggerito (${
                   activeTeam === 'RED' ? 'Rossa' : 'Blu'
                 }): "${auto.clueWord}" (${auto.count} ${
                   auto.count === 1 ? 'parola' : 'parole'
@@ -579,13 +765,23 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                 setClues(nextClues);
                 setStatusMessage(msg);
                 if (isOnline) {
-                  void pushState(board, activeTeam, nextClues, winnerTeam, winReason, msg);
+                  void commitState({
+                    kind: 'CODICE_SEGRETO',
+                    board,
+                    activeTeam,
+                    clues: nextClues,
+                    winnerTeam,
+                    winReason,
+                    statusMessage: msg,
+                    redSpymasterUid,
+                    blueSpymasterUid,
+                  });
                 }
               }}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 font-medium text-xs transition-colors cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 border border-stone-700 text-stone-200 font-medium text-xs transition-colors cursor-pointer"
             >
               <Cpu className="w-3.5 h-3.5 text-amber-400" />
-              <span>Calcola Indizio (Motore Deterministico · 0 AI)</span>
+              <span>Suggerisci Indizio Automatico</span>
             </button>
           </form>
 
@@ -595,7 +791,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             </h3>
             {clues.length === 0 ? (
               <p className="text-xs text-stone-400">
-                Nessun indizio trasmesso. Il Capospia Rosso può sbloccare la Chiave Capospia sul proprio telefono e inviare il primo codice.
+                Nessun indizio trasmesso. Il Capospia Rosso sblocca la chiave sul proprio telefono e invia il primo codice.
               </p>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -630,7 +826,11 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               Conferma Ruolo Capospia
             </h3>
             <p className="text-xs text-stone-300 leading-relaxed">
-              Questa vista svela i timbri segreti di tutti i 25 fascicoli, inclusa la posizione dell&apos;Assassino. Assicurati che gli altri giocatori non guardino il tuo schermo!
+              {isOnline
+                ? `Diventerai l'unico Capospia della Squadra ${
+                    myTeam === 'RED' ? 'Rossa' : 'Blu'
+                  } per questa partita: solo il tuo telefono vedrà i colori segreti dei 25 fascicoli.`
+                : "Questa vista svela i timbri segreti di tutti i 25 fascicoli, inclusa la posizione dell'Assassino. Assicurati che gli altri giocatori non guardino il tuo schermo!"}
             </p>
             <div className="flex items-center gap-3 pt-1">
               <button
@@ -641,9 +841,13 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               </button>
               <button
                 onClick={() => {
-                  tabletopSound.playCardFlip();
-                  setIsSpymasterView(true);
-                  setConfirmSpymasterModal(false);
+                  if (isOnline) {
+                    void handleClaimOnlineSpymaster();
+                  } else {
+                    tabletopSound.playCardFlip();
+                    setLocalSpymasterView(true);
+                    setConfirmSpymasterModal(false);
+                  }
                 }}
                 className="flex-1 py-2.5 rounded-lg brass-plaque text-xs font-bold cursor-pointer"
               >
@@ -664,12 +868,14 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             </h2>
             <p className="text-sm text-stone-300">{winReason}</p>
             <div className="flex items-center gap-3 pt-2">
-              <button
-                onClick={resetGame}
-                className="flex-1 py-2.5 px-4 rounded-lg brass-plaque font-bold text-xs cursor-pointer"
-              >
-                Nuova Missione
-              </button>
+              {isHost && (
+                <button
+                  onClick={resetGame}
+                  className="flex-1 py-2.5 px-4 rounded-lg brass-plaque font-bold text-xs cursor-pointer"
+                >
+                  Nuova Missione
+                </button>
+              )}
               <button
                 onClick={onBackToLobby}
                 className="flex-1 py-2.5 px-4 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-medium text-xs cursor-pointer"

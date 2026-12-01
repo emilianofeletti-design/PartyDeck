@@ -23,6 +23,9 @@ interface CarovanaTriviaGameProps {
   onlineRoom?: OnlineRoomDoc | null;
   currentUid?: string | null;
   onPushGameState?: (state: Record<string, unknown>) => Promise<void>;
+  onMutateGameState?: (
+    mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+  ) => Promise<Record<string, unknown> | null>;
 }
 
 type TriviaCategory = 'Storia' | 'Geografia' | 'Scienze' | 'Arte' | 'Mitologia';
@@ -135,8 +138,9 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
   onlineRoom,
   currentUid,
   onPushGameState,
+  onMutateGameState,
 }) => {
-  const isOnline = Boolean(onlineRoom && onPushGameState);
+  const isOnline = Boolean(onlineRoom && (onPushGameState || onMutateGameState));
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
 
   const [positions, setPositions] = useState<Record<string, number>>(() => {
@@ -171,6 +175,11 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     return pool[Math.floor(Math.random() * pool.length)];
   }, []);
 
+  const myPlayer = useMemo(
+    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
+    [players, currentUid]
+  );
+
   const pushState = useCallback(
     async (
       nextPos: Record<string, number>,
@@ -181,8 +190,8 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
       nextFeedback: string,
       nextWinnerId: string | null
     ) => {
-      if (!isOnline || !onPushGameState) return;
-      await onPushGameState({
+      if (!isOnline) return;
+      const payload: Record<string, unknown> = {
         kind: 'CAROVANA_TRIVIA',
         positions: nextPos,
         turnIdx: nextTurnIdx,
@@ -191,9 +200,14 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
         selectedOption: nextSelected,
         feedback: nextFeedback,
         winnerId: nextWinnerId,
-      });
+      };
+      if (onMutateGameState) {
+        await onMutateGameState(() => payload);
+      } else if (onPushGameState) {
+        await onPushGameState(payload);
+      }
     },
-    [isOnline, onPushGameState]
+    [isOnline, onMutateGameState, onPushGameState]
   );
 
   // Sync from Firestore
@@ -253,7 +267,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
 
   const submitAnswer = useCallback(
     (optionIdx: number) => {
-      if (selectedOption !== null || winnerId) return;
+      if (selectedOption !== null || winnerId || !isMyTurn) return;
       const isCorrect = optionIdx === activeQuestion.correctIndex;
       const stepGain = isCorrect ? 2 : 0;
       const nextPos = {
@@ -298,6 +312,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     [
       selectedOption,
       winnerId,
+      isMyTurn,
       activeQuestion,
       positions,
       currentPlayer,
@@ -420,6 +435,35 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
           )}
         </div>
       </div>
+
+      {/* Per-Phone Personal Identity & Turn Status Bar in Online Mode */}
+      {isOnline && myPlayer && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+            isMyTurn && !winnerId
+              ? 'bg-emerald-950/45 border-emerald-500/70 text-emerald-100'
+              : 'bg-[#161c18] border-stone-800 text-stone-300'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={`px-2 py-0.5 rounded font-semibold ${PAWN_BADGE[myPlayer.color]}`}>
+              {myPlayer.name}
+            </span>
+            <span className="text-stone-300">Il tuo telefono</span>
+            <span className="text-stone-600" aria-hidden="true">·</span>
+            <span className="font-mono-num text-amber-300 font-semibold">
+              Tappa {positions[myPlayer.id] || 0}/{FINISH_STEP}
+            </span>
+          </div>
+          <div className="font-mono-num font-bold text-xs">
+            {winnerPlayer
+              ? `Vince ${winnerPlayer.name}`
+              : isMyTurn
+              ? 'È IL TUO TURNO · RISPONDI DAL TUO TELEFONO'
+              : `In attesa di ${currentPlayer?.name}...`}
+          </div>
+        </div>
+      )}
 
       {/* Illustrated Desert Caravan Track Panorama (Dunes, Trail Milestones 0..12, Camel Miniatures & Golden Oasis) */}
       <div className="rounded-xl wood-walnut-frame p-4 sm:p-5 space-y-4">

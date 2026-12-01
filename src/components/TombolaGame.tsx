@@ -577,6 +577,53 @@ function findClaimablePrizeForPlayer(
   return null;
 }
 
+interface PendingPrizeClaimant {
+  playerId: string;
+  playerName: string;
+  isBot: boolean;
+  prize: ClaimablePrizeCandidate;
+}
+
+function findAllPendingPrizeClaims(
+  state: TombolaState,
+  players: TablePlayer[]
+): PendingPrizeClaimant[] {
+  if (state.phase !== 'PLAYING') return [];
+  const results: PendingPrizeClaimant[] = [];
+  const seenIds = new Set<string>();
+
+  const participants: { id: string; name: string; isBot: boolean }[] = players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    isBot: Boolean(p.isBot),
+  }));
+
+  for (const c of state.cards) {
+    if (!participants.some((x) => x.id === c.playerId)) {
+      participants.push({ id: c.playerId, name: c.playerName, isBot: false });
+    }
+  }
+  if (state.tabelloneOwnerId && !participants.some((x) => x.id === state.tabelloneOwnerId)) {
+    participants.push({ id: state.tabelloneOwnerId, name: 'Tabelloniere', isBot: false });
+  }
+
+  for (const participant of participants) {
+    if (seenIds.has(participant.id)) continue;
+    seenIds.add(participant.id);
+    const claimable = findClaimablePrizeForPlayer(state, participant.id);
+    if (claimable) {
+      results.push({
+        playerId: participant.id,
+        playerName: participant.name,
+        isBot: participant.isBot,
+        prize: claimable,
+      });
+    }
+  }
+
+  return results;
+}
+
 function applyPrizeClaim(
   state: TombolaState,
   playerId: string,
@@ -1137,8 +1184,20 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     ? isViewerTabelloneOwner
     : isHost;
 
+  // Controllo automatico su tutti i giocatori: se qualcuno ha un premio pronto (Ambo, Terna, ecc.) blocca l'estrazione!
+  const pendingPrizeClaimants = useMemo(
+    () => findAllPendingPrizeClaims(state, players),
+    [state, players]
+  );
+
   const isExtractionLockedByPending =
     state.phase === 'PLAYING' && !state.autoBeanMode && pendingParticipants.length > 0;
+
+  const isExtractionLockedByPrize =
+    state.phase === 'PLAYING' && pendingPrizeClaimants.length > 0;
+
+  const isExtractionLocked = isExtractionLockedByPending || isExtractionLockedByPrize;
+  const pendingPrizeTier = pendingPrizeClaimants[0]?.prize.tier ?? null;
 
   // Cartelle STRETTAMENTE personali del giocatore corrente (nessuno vede le cartelle altrui)
   const myCards = useMemo(
@@ -1544,6 +1603,12 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   const drawNextNumber = useCallback(() => {
     if (state.phase !== 'PLAYING' || state.drawnNumbers.length >= 90) return;
     if (!canViewerDraw) return;
+    if (isExtractionLockedByPrize) {
+      setLocalErrorNotice(
+        `Estrazione bloccata: qualcuno ha completato ${pendingPrizeTier || 'un premio'} e deve prima rivendicarlo!`
+      );
+      return;
+    }
     if (isExtractionLockedByPending) {
       setLocalErrorNotice(
         'Attendi che tutti i giocatori abbiano chiuso le proprie caselle prima della prossima estrazione.'
@@ -1553,7 +1618,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
     void dispatchState((curr) => {
       if (curr.phase !== 'PLAYING' || curr.drawnNumbers.length >= 90) return null;
-      // Verifica atomica lato stato per impedire doppie estrazioni o bypass
+      // Verifica atomica lato stato: blocca se qualcuno ha un premio da rivendicare o caselle aperte
+      const currPendingPrizes = findAllPendingPrizeClaims(curr, players);
+      if (currPendingPrizes.length > 0) {
+        return null;
+      }
       const currPending = computePendingParticipants(curr, players);
       if (!curr.autoBeanMode && currPending.length > 0) {
         return null;
@@ -1602,15 +1671,18 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     state.phase,
     state.drawnNumbers.length,
     canViewerDraw,
+    isExtractionLockedByPrize,
+    pendingPrizeTier,
     isExtractionLockedByPending,
     dispatchState,
     players,
   ]);
 
-  // Croupier automatico (si mette in pausa finché tutti non hanno chiuso le caselle!)
+  // Croupier automatico: si mette in pausa automaticamente se qualcuno ha caselle aperte,
+  // se qualcuno ha un premio pronto da rivendicare, o durante la celebrazione di un premio!
   useEffect(() => {
     if (!autoDrawActive || state.phase !== 'PLAYING' || !canViewerDraw) return;
-    if (isExtractionLockedByPending || isDrawingAnim) return;
+    if (isExtractionLocked || isDrawingAnim || activeCelebration !== null) return;
 
     const timer = window.setTimeout(() => {
       drawNextNumber();
@@ -1620,8 +1692,9 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     autoDrawActive,
     state.phase,
     canViewerDraw,
-    isExtractionLockedByPending,
+    isExtractionLocked,
     isDrawingAnim,
+    activeCelebration,
     drawNextNumber,
   ]);
 
@@ -1952,6 +2025,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
             {humanPlayers.map((p) => {
               const pTokens = state.tokensByPlayer[p.id] ?? state.startingTokens;
               const pOpen = pendingParticipants.find((x) => x.playerId === p.id)?.totalOpen ?? 0;
+              const pPrize = pendingPrizeClaimants.find((x) => x.playerId === p.id)?.prize ?? null;
               const isTab = state.tabelloneOwnerId === p.id;
               return (
                 <button
@@ -1960,17 +2034,22 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     viewerId === p.id
                       ? 'bg-amber-500 text-stone-950 font-semibold'
+                      : pPrize
+                      ? 'bg-amber-900/80 border border-amber-400 text-amber-100 hover:bg-amber-800/80'
                       : pOpen > 0
                       ? 'bg-red-950/70 border border-red-500/70 text-red-100 hover:bg-red-900/70'
                       : 'bg-stone-900 border border-stone-800 text-stone-300 hover:text-stone-100'
                   }`}
                 >
                   {isTab && <Crown className="w-3.5 h-3.5 shrink-0" />}
+                  {pPrize && <Trophy className="w-3.5 h-3.5 shrink-0" />}
                   <span>{p.name}</span>
                   <span className="font-mono-num opacity-80">({pTokens})</span>
-                  {pOpen > 0 && (
+                  {pPrize ? (
+                    <span className="font-mono-num font-bold text-[11px]">· {pPrize.tier}!</span>
+                  ) : pOpen > 0 ? (
                     <span className="font-mono-num font-bold text-[11px]">· {pOpen} da chiudere</span>
-                  )}
+                  ) : null}
                 </button>
               );
             })}
@@ -2588,18 +2667,54 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   </span>
                 </div>
 
+                {/* Barra Blocco Automatico Premio da Rivendicare (Blocca sia Auto che Manuale!) */}
+                {state.phase === 'PLAYING' && isExtractionLockedByPrize && (
+                  <div className="px-3.5 py-2.5 rounded-lg border bg-amber-500/20 border-amber-400/80 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>
+                        Estrazione in pausa automatica:{' '}
+                        <strong>
+                          {pendingPrizeTier} completato al tavolo!
+                        </strong>{' '}
+                        In attesa che il vincitore rivendichi il premio.
+                      </span>
+                    </div>
+
+                    {!isOnline && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {pendingPrizeClaimants
+                          .filter((c) => !c.isBot && c.playerId !== viewerId)
+                          .map((c) => (
+                            <button
+                              key={c.playerId}
+                              onClick={() => setLocalViewerId(c.playerId)}
+                              className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                            >
+                              Passa a {c.playerName} ({c.prize.tier})
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Barra Stato Chiusura Caselle (Blocca la prossima estrazione) */}
                 {state.phase === 'PLAYING' && !state.autoBeanMode && state.drawnNumbers.length > 0 && (
                   <div
                     className={`px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
                       isExtractionLockedByPending
                         ? 'bg-amber-950/60 border-amber-500/50 text-amber-100'
+                        : isExtractionLockedByPrize
+                        ? 'bg-stone-900/70 border-stone-700 text-stone-300'
                         : 'bg-emerald-950/50 border-emerald-600/50 text-emerald-200'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {isExtractionLockedByPending ? (
                         <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                      ) : isExtractionLockedByPrize ? (
+                        <Lock className="w-4 h-4 text-amber-300 shrink-0" />
                       ) : (
                         <Unlock className="w-4 h-4 text-emerald-400 shrink-0" />
                       )}
@@ -2611,6 +2726,10 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                               .map((p) => `${p.playerName} (${p.totalOpen})`)
                               .join(', ')}
                           </strong>
+                        </span>
+                      ) : isExtractionLockedByPrize ? (
+                        <span>
+                          Caselle chiuse, ma l&apos;estrazione resta bloccata finché non viene riscattato <strong>{pendingPrizeTier}</strong>.
                         </span>
                       ) : (
                         <span>
@@ -2646,18 +2765,20 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       disabled={
                         state.phase !== 'PLAYING' ||
                         state.drawnNumbers.length >= 90 ||
-                        isExtractionLockedByPending ||
+                        isExtractionLocked ||
                         isDrawingAnim
                       }
                       className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg brass-plaque hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      {isExtractionLockedByPending ? (
+                      {isExtractionLocked ? (
                         <Lock className="w-4 h-4" />
                       ) : (
                         <Shuffle className="w-4 h-4" />
                       )}
                       <span>
-                        {isExtractionLockedByPending
+                        {isExtractionLockedByPrize
+                          ? `Premio ${pendingPrizeTier} da rivendicare...`
+                          : isExtractionLockedByPending
                           ? 'Attendi chiusura caselle...'
                           : isDrawingAnim
                           ? 'Estrazione...'
@@ -2674,7 +2795,13 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       }`}
                     >
                       {autoDrawActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                      <span>{autoDrawActive ? 'Ferma Auto' : 'Auto'}</span>
+                      <span>
+                        {autoDrawActive
+                          ? isExtractionLockedByPrize
+                            ? 'Auto (Pausa Premio)'
+                            : 'Ferma Auto'
+                          : 'Auto'}
+                      </span>
                     </button>
                   </div>
                 ) : (

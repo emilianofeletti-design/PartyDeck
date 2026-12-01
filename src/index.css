@@ -252,9 +252,23 @@
   animation: prizeAuraPulse 1.4s ease-in-out infinite;
 }
 
+@keyframes diceRollLoop {
+  0% { transform: rotate(-14deg) translateY(0px) scale(0.96); }
+  25% { transform: rotate(15deg) translateY(-6px) scale(1.06); }
+  50% { transform: rotate(-11deg) translateY(-2px) scale(1.02); }
+  75% { transform: rotate(12deg) translateY(-5px) scale(1.05); }
+  100% { transform: rotate(-14deg) translateY(0px) scale(0.96); }
+}
+
+.animate-dice-roll-loop {
+  animation: diceRollLoop 0.24s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-panariello,
   .animate-dice-tumble,
+  .animate-dice-roll-loop,
   .animate-card-reveal,
   .animate-cippariello-pop,
   .animate-brass-ring,

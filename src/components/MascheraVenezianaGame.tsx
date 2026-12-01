@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ArrowLeft,
   Eye,
@@ -26,6 +26,9 @@ interface MascheraVenezianaGameProps {
   currentUid?: string | null;
   mySecret?: OnlineSecretDoc | null;
   onPushGameState?: (state: Record<string, unknown>) => Promise<void>;
+  onMutateGameState?: (
+    mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+  ) => Promise<Record<string, unknown> | null>;
   onDealSecret?: (targetUid: string, payload: Record<string, unknown>) => Promise<void>;
 }
 
@@ -37,7 +40,31 @@ interface VenetianLocation {
   roles: string[];
 }
 
-// Maschera Veneziana Dorata in Filigrana SVG + Sigillo di Ceralacca
+// Strictly 10 top-level keys (well below Firestore 30-key limit)
+interface MascheraOnlineState {
+  kind: 'MASCHERA_VENEZIANA';
+  phase: MascheraPhase;
+  secretSalt: string;
+  locationDigest: string;
+  infiltratorDigest: string;
+  revealedLocation: string;
+  revealedInfiltrator: string;
+  votes: Record<string, string>;
+  resultTitle: string;
+  resultSummary: string;
+}
+
+// Deterministic FNV-1a salted digest so any phone can verify votes/location guesses without exposing plaintext secrets in gameState
+function saltedDigest(salt: string, value: string): string {
+  const input = `${salt}::${value}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 const VenetianMaskEmblemSvg: React.FC<{ isInfiltrator?: boolean }> = ({ isInfiltrator }) => (
   <svg
     viewBox="0 0 120 64"
@@ -56,17 +83,14 @@ const VenetianMaskEmblemSvg: React.FC<{ isInfiltrator?: boolean }> = ({ isInfilt
         <stop offset="100%" stopColor="#7f1d1d" />
       </linearGradient>
     </defs>
-    {/* Sagoma Colombina Veneziana */}
     <path
       d="M12 30 C16 12, 42 10, 60 22 C78 10, 104 12, 108 30 C110 44, 90 54, 74 48 C66 45, 63 38, 60 38 C57 38, 54 45, 46 48 C30 54, 10 44, 12 30 Z"
       fill={isInfiltrator ? 'url(#crimsonMaskGrad)' : 'url(#goldMaskGrad)'}
       stroke="#fef3c7"
       strokeWidth="2"
     />
-    {/* Aperture occhi a mandorla */}
     <ellipse cx="38" cy="31" rx="11" ry="6" fill="#0c0a09" stroke="#fde68a" strokeWidth="1.2" />
     <ellipse cx="82" cy="31" rx="11" ry="6" fill="#0c0a09" stroke="#fde68a" strokeWidth="1.2" />
-    {/* Fregio centrale sulla fronte */}
     <polygon points="60,12 65,22 60,28 55,22" fill="#fef3c7" />
   </svg>
 );
@@ -137,14 +161,18 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   currentUid,
   mySecret,
   onPushGameState,
+  onMutateGameState,
   onDealSecret,
 }) => {
-  const isOnline = Boolean(onlineRoom && onPushGameState && onDealSecret);
+  const isOnline = Boolean(onlineRoom && (onPushGameState || onMutateGameState) && onDealSecret);
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
 
   const [phase, setPhase] = useState<MascheraPhase>('SETUP');
   const [locationName, setLocationName] = useState<string>(VENETIAN_LOCATIONS[0].name);
   const [infiltratorUid, setInfiltratorUid] = useState<string>('');
+  const [secretSalt, setSecretSalt] = useState<string>('');
+  const [locationDigest, setLocationDigest] = useState<string>('');
+  const [infiltratorDigest, setInfiltratorDigest] = useState<string>('');
   const [localSecrets, setLocalSecrets] = useState<Record<string, LocalSecretCard>>({});
   const [revealIndex, setRevealIndex] = useState<number>(0);
   const [isPeekingLocal, setIsPeekingLocal] = useState<boolean>(false);
@@ -162,42 +190,36 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
     return tabletopSound.subscribe(setMuted);
   }, []);
 
-  const pushState = useCallback(
-    async (
-      nextPhase: MascheraPhase,
-      nextLocName: string,
-      nextInfiltratorUid: string,
-      nextVotes: Record<string, string>,
-      nextResultTitle: string,
-      nextResultSummary: string
-    ) => {
-      if (!isOnline || !onPushGameState) return;
-      await onPushGameState({
-        kind: 'MASCHERA_VENEZIANA',
-        phase: nextPhase,
-        revealedLocation: nextPhase === 'RESULT' ? nextLocName : '',
-        revealedInfiltrator: nextPhase === 'RESULT' ? nextInfiltratorUid : '',
-        votes: nextVotes,
-        resultTitle: nextResultTitle,
-        resultSummary: nextResultSummary,
-      });
+  const myPlayer = useMemo(
+    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
+    [players, currentUid]
+  );
+
+  const onlineMyCard =
+    mySecret?.gameType === 'MASCHERA_VENEZIANA'
+      ? (mySecret.payload as unknown as LocalSecretCard)
+      : null;
+
+  const commitOnlineState = useCallback(
+    async (next: MascheraOnlineState) => {
+      if (!isOnline) return;
+      if (onMutateGameState) {
+        await onMutateGameState(() => next as unknown as Record<string, unknown>);
+      } else if (onPushGameState) {
+        await onPushGameState(next as unknown as Record<string, unknown>);
+      }
     },
-    [isOnline, onPushGameState]
+    [isOnline, onMutateGameState, onPushGameState]
   );
 
   useEffect(() => {
     if (!isOnline || !onlineRoom?.gameState) return;
-    const gs = onlineRoom.gameState as {
-      kind?: string;
-      phase?: MascheraPhase;
-      revealedLocation?: string;
-      revealedInfiltrator?: string;
-      votes?: Record<string, string>;
-      resultTitle?: string;
-      resultSummary?: string;
-    };
+    const gs = onlineRoom.gameState as Partial<MascheraOnlineState>;
     if (gs.kind !== 'MASCHERA_VENEZIANA') return;
     if (gs.phase) setPhase(gs.phase);
+    if (typeof gs.secretSalt === 'string') setSecretSalt(gs.secretSalt);
+    if (typeof gs.locationDigest === 'string') setLocationDigest(gs.locationDigest);
+    if (typeof gs.infiltratorDigest === 'string') setInfiltratorDigest(gs.infiltratorDigest);
     if (gs.revealedLocation) setLocationName(gs.revealedLocation);
     if (gs.revealedInfiltrator) setInfiltratorUid(gs.revealedInfiltrator);
     if (gs.votes) setVotes(gs.votes);
@@ -218,6 +240,9 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
     const chosenLoc = VENETIAN_LOCATIONS[Math.floor(Math.random() * VENETIAN_LOCATIONS.length)];
     const infPlayer = players[Math.floor(Math.random() * players.length)];
     const shuffledRoles = [...chosenLoc.roles].sort(() => Math.random() - 0.5);
+    const salt = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const locHash = saltedDigest(salt, chosenLoc.name);
+    const infHash = saltedDigest(salt, infPlayer.id);
 
     const secretsMap: Record<string, LocalSecretCard> = {};
     players.forEach((p, idx) => {
@@ -231,6 +256,9 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
 
     setLocationName(chosenLoc.name);
     setInfiltratorUid(infPlayer.id);
+    setSecretSalt(salt);
+    setLocationDigest(locHash);
+    setInfiltratorDigest(infHash);
     setLocalSecrets(secretsMap);
     setRevealIndex(0);
     setIsPeekingLocal(false);
@@ -253,20 +281,42 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
         })
       );
       setPhase('DISCUSS');
-      await pushState('DISCUSS', chosenLoc.name, infPlayer.id, {}, '', '');
+      await commitOnlineState({
+        kind: 'MASCHERA_VENEZIANA',
+        phase: 'DISCUSS',
+        secretSalt: salt,
+        locationDigest: locHash,
+        infiltratorDigest: infHash,
+        revealedLocation: '',
+        revealedInfiltrator: '',
+        votes: {},
+        resultTitle: '',
+        resultSummary: '',
+      });
     } else {
       setPhase('REVEAL');
     }
   };
 
-  const resolveVotes = useCallback(
-    async (finalVotes: Record<string, string>) => {
+  const buildVoteResolution = useCallback(
+    (
+      finalVotes: Record<string, string>,
+      salt: string,
+      locHash: string,
+      infHash: string
+    ): {
+      caught: boolean;
+      trueInfPlayer: TablePlayer | undefined;
+      resolvedLocation: string;
+      title: string;
+      summary: string;
+    } => {
       const counts: Record<string, number> = {};
       Object.values(finalVotes).forEach((targetId) => {
         counts[targetId] = (counts[targetId] || 0) + 1;
       });
 
-      let topTargetId = players[0].id;
+      let topTargetId = players[0]?.id || '';
       let maxVotes = -1;
       Object.entries(counts).forEach(([pid, count]) => {
         if (count > maxVotes) {
@@ -276,46 +326,113 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
       });
 
       const accused = players.find((p) => p.id === topTargetId);
-      const trueInfiltrator = players.find((p) => p.id === infiltratorUid);
-      const caught = topTargetId === infiltratorUid;
+      const trueInfPlayer = isOnline
+        ? players.find((p) => saltedDigest(salt, p.id) === infHash)
+        : players.find((p) => p.id === infiltratorUid);
+      const resolvedLocation = isOnline
+        ? VENETIAN_LOCATIONS.find((l) => saltedDigest(salt, l.name) === locHash)?.name || locationName
+        : locationName;
 
-      tabletopSound.playPrizeFanfare();
+      const caught = trueInfPlayer ? topTargetId === trueInfPlayer.id : false;
 
       const title = caught
         ? 'Infiltrato Smascherato! Vincono i Cittadini'
-        : `La Maschera Infiltrata (${trueInfiltrator?.name}) è sfuggita!`;
+        : `La Maschera Infiltrata (${trueInfPlayer?.name || 'Ignota'}) è sfuggita!`;
 
       const summary = caught
-        ? `Il consiglio ha accusato ${accused?.name} con ${maxVotes} voti. Era davvero l'infiltrato! Il luogo segreto era ${locationName}.`
-        : `Avete accusato l'innocente ${accused?.name}. Il vero infiltrato era ${trueInfiltrator?.name} e il luogo segreto era ${locationName}.`;
+        ? `Il consiglio ha accusato ${accused?.name} con ${maxVotes} voti. Era davvero l'infiltrato! Il luogo segreto era ${resolvedLocation}.`
+        : `Avete accusato l'innocente ${accused?.name}. Il vero infiltrato era ${trueInfPlayer?.name} e il luogo segreto era ${resolvedLocation}.`;
 
-      setResultTitle(title);
-      setResultSummary(summary);
+      return { caught, trueInfPlayer, resolvedLocation, title, summary };
+    },
+    [players, isOnline, infiltratorUid, locationName]
+  );
+
+  const resolveVotesManualOrLocal = useCallback(
+    async (finalVotes: Record<string, string>) => {
+      const res = buildVoteResolution(finalVotes, secretSalt, locationDigest, infiltratorDigest);
+      tabletopSound.playPrizeFanfare();
+      setResultTitle(res.title);
+      setResultSummary(res.summary);
+      setLocationName(res.resolvedLocation);
+      if (res.trueInfPlayer) setInfiltratorUid(res.trueInfPlayer.id);
       setPhase('RESULT');
 
-      if (!caught && trueInfiltrator) {
-        onRecordWin(trueInfiltrator.id);
-      } else if (caught) {
-        const citizen = players.find((p) => p.id !== infiltratorUid);
+      if (!res.caught && res.trueInfPlayer) {
+        onRecordWin(res.trueInfPlayer.id);
+      } else if (res.caught) {
+        const citizen = players.find((p) => p.id !== res.trueInfPlayer?.id);
         if (citizen) onRecordWin(citizen.id);
       }
 
       if (isOnline) {
-        await pushState('RESULT', locationName, infiltratorUid, finalVotes, title, summary);
+        await commitOnlineState({
+          kind: 'MASCHERA_VENEZIANA',
+          phase: 'RESULT',
+          secretSalt,
+          locationDigest,
+          infiltratorDigest,
+          revealedLocation: res.resolvedLocation,
+          revealedInfiltrator: res.trueInfPlayer?.id || '',
+          votes: finalVotes,
+          resultTitle: res.title,
+          resultSummary: res.summary,
+        });
       }
     },
-    [players, infiltratorUid, locationName, onRecordWin, isOnline, pushState]
+    [
+      buildVoteResolution,
+      secretSalt,
+      locationDigest,
+      infiltratorDigest,
+      onRecordWin,
+      players,
+      isOnline,
+      commitOnlineState,
+    ]
   );
 
   const handleCastVote = async (suspectedId: string) => {
     tabletopSound.playTokenPlace();
-    if (isOnline && currentUid) {
-      const nextVotes = { ...votes, [currentUid]: suspectedId };
-      setVotes(nextVotes);
-      if (Object.keys(nextVotes).length >= players.length && isHost) {
-        await resolveVotes(nextVotes);
-      } else {
-        await pushState('VOTE', locationName, infiltratorUid, nextVotes, '', '');
+    if (isOnline && currentUid && onMutateGameState) {
+      let winnerToRecord: string | null = null;
+      await onMutateGameState((cur) => {
+        const gs = cur as Partial<MascheraOnlineState>;
+        if (gs.kind !== 'MASCHERA_VENEZIANA' || gs.phase !== 'VOTE') return null;
+        const nextVotes = { ...(gs.votes || {}), [currentUid]: suspectedId };
+        const salt = gs.secretSalt || secretSalt;
+        const locHash = gs.locationDigest || locationDigest;
+        const infHash = gs.infiltratorDigest || infiltratorDigest;
+
+        // Auto-resolve atomically as soon as every connected phone has voted!
+        if (Object.keys(nextVotes).length >= players.length) {
+          const res = buildVoteResolution(nextVotes, salt, locHash, infHash);
+          winnerToRecord = !res.caught
+            ? res.trueInfPlayer?.id || null
+            : players.find((p) => p.id !== res.trueInfPlayer?.id)?.id || null;
+          return {
+            kind: 'MASCHERA_VENEZIANA',
+            phase: 'RESULT',
+            secretSalt: salt,
+            locationDigest: locHash,
+            infiltratorDigest: infHash,
+            revealedLocation: res.resolvedLocation,
+            revealedInfiltrator: res.trueInfPlayer?.id || '',
+            votes: nextVotes,
+            resultTitle: res.title,
+            resultSummary: res.summary,
+          };
+        }
+
+        return {
+          ...gs,
+          votes: nextVotes,
+        };
+      });
+
+      if (winnerToRecord) {
+        tabletopSound.playPrizeFanfare();
+        onRecordWin(winnerToRecord);
       }
       return;
     }
@@ -327,38 +444,61 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
     if (localVoterIdx + 1 < players.length) {
       setLocalVoterIdx(localVoterIdx + 1);
     } else {
-      await resolveVotes(nextVotes);
+      await resolveVotesManualOrLocal(nextVotes);
     }
   };
 
   const handleInfiltratorLocationGuess = async (guessedLocation: string) => {
     setShowGuessLocationModal(false);
-    const infPlayer = players.find((p) => p.id === infiltratorUid);
-    const correct = guessedLocation === locationName;
+
+    const resolvedLocation = isOnline
+      ? VENETIAN_LOCATIONS.find((l) => saltedDigest(secretSalt, l.name) === locationDigest)?.name ||
+        locationName
+      : locationName;
+    const trueInfPlayer = isOnline
+      ? players.find((p) => saltedDigest(secretSalt, p.id) === infiltratorDigest) || myPlayer
+      : players.find((p) => p.id === infiltratorUid);
+
+    const correct = isOnline
+      ? saltedDigest(secretSalt, guessedLocation) === locationDigest
+      : guessedLocation === locationName;
 
     tabletopSound.playPrizeFanfare();
     const title = correct
-      ? `Colpo da Maestro! Vince l'Infiltrato (${infPlayer?.name || 'Maschera'})`
-      : `Tentativo Fallito! Vincono i Cittadini`;
+      ? `Colpo da Maestro! Vince l'Infiltrato (${trueInfPlayer?.name || 'Maschera'})`
+      : 'Tentativo Fallito! Vincono i Cittadini';
     const summary = correct
-      ? `L'infiltrato ha indovinato il luogo segreto: ${locationName}!`
-      : `L'infiltrato ha indicato "${guessedLocation}", ma il luogo segreto era ${locationName}.`;
+      ? `L'infiltrato ha indovinato il luogo segreto: ${resolvedLocation}!`
+      : `L'infiltrato ha indicato "${guessedLocation}", ma il luogo segreto era ${resolvedLocation}.`;
 
+    setLocationName(resolvedLocation);
+    if (trueInfPlayer) setInfiltratorUid(trueInfPlayer.id);
     setResultTitle(title);
     setResultSummary(summary);
     setPhase('RESULT');
 
-    if (correct && infPlayer) {
-      onRecordWin(infPlayer.id);
+    if (correct && trueInfPlayer) {
+      onRecordWin(trueInfPlayer.id);
+    } else if (!correct) {
+      const citizen = players.find((p) => p.id !== trueInfPlayer?.id);
+      if (citizen) onRecordWin(citizen.id);
     }
+
     if (isOnline) {
-      await pushState('RESULT', locationName, infiltratorUid, votes, title, summary);
+      await commitOnlineState({
+        kind: 'MASCHERA_VENEZIANA',
+        phase: 'RESULT',
+        secretSalt,
+        locationDigest,
+        infiltratorDigest,
+        revealedLocation: resolvedLocation,
+        revealedInfiltrator: trueInfPlayer?.id || '',
+        votes,
+        resultTitle: title,
+        resultSummary: summary,
+      });
     }
   };
-
-  const onlineMyCard = mySecret?.gameType === 'MASCHERA_VENEZIANA'
-    ? (mySecret.payload as unknown as LocalSecretCard)
-    : null;
 
   const formatClock = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -367,7 +507,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   };
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Top Game HUD */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
         <div className="flex items-center gap-4">
@@ -380,9 +520,6 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="brass-plaque px-2.5 py-0.5 rounded text-[11px] font-mono-num font-bold tracking-wider uppercase">
-                Gran Ballo del Doge
-              </span>
               <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
                 Maschera Veneziana · Ruoli Segreti
               </h1>
@@ -394,7 +531,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
               )}
             </div>
             <p className="text-xs text-stone-400 mt-0.5">
-              {players.length} Invitati · Pergamena Dorata con Sigillo della Serenissima · 1 Infiltrato Mascherato
+              {players.length} Invitati · Ogni telefono legge solo la propria pergamena · 1 Infiltrato Mascherato
             </p>
           </div>
         </div>
@@ -420,6 +557,30 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
         </div>
       </div>
 
+      {/* Per-Phone Identity Bar in Online Mode */}
+      {isOnline && myPlayer && phase !== 'SETUP' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#161c18] border border-stone-800 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-stone-200">
+            <span className="font-semibold text-stone-100">
+              Il tuo telefono: {myPlayer.name}
+            </span>
+            <span className="text-stone-600" aria-hidden="true">·</span>
+            <span className="text-amber-300">
+              {onlineMyCard
+                ? 'Pergamena privata ricevuta (visibile solo sul tuo schermo)'
+                : 'In attesa della tua pergamena segreta...'}
+            </span>
+          </div>
+          <span className="font-mono-num font-bold text-stone-300">
+            {phase === 'DISCUSS'
+              ? 'FASE INTERROGATORIO'
+              : phase === 'VOTE'
+              ? `VOTAZIONE (${Object.keys(votes).length}/${players.length})`
+              : 'VERDETTO FINALE'}
+          </span>
+        </div>
+      )}
+
       {/* PHASE 1: SETUP */}
       {phase === 'SETUP' && (
         <div className="rounded-2xl wood-walnut-frame p-6 sm:p-8 space-y-6">
@@ -432,7 +593,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                 Chi nasconde la Maschera dell&apos;Infiltrato?
               </h2>
               <p className="text-sm text-stone-300 leading-relaxed">
-                Ogni invitato riceve una pergamena dorata con il nome di un celebre <strong>luogo veneziano</strong> e il proprio ruolo a corte, tranne un giocatore sorteggiato in segreto: la <strong>Maschera Infiltrata</strong>. Ponete domande sottili a turno: i cittadini devono smascherare l&apos;infiltrato al voto del Consiglio!
+                Ogni invitato riceve sul proprio telefono una pergamena dorata con il nome di un celebre <strong>luogo veneziano</strong> e il proprio ruolo a corte, tranne un giocatore sorteggiato in segreto: la <strong>Maschera Infiltrata</strong>. Ponete domande sottili a turno: i cittadini devono smascherare l&apos;infiltrato al voto del Consiglio!
               </p>
             </div>
             <div className="shrink-0">
@@ -589,7 +750,9 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                     className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-stone-900 border border-amber-500/50 text-xs font-semibold text-amber-300 cursor-pointer"
                   >
                     {isPeekingOnline ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    <span>{isPeekingOnline ? 'Riponi la Mia Pergamena Segreta' : 'Apri la Mia Pergamena Segreta'}</span>
+                    <span>
+                      {isPeekingOnline ? 'Riponi la Mia Pergamena Segreta' : 'Apri la Mia Pergamena Segreta'}
+                    </span>
                   </button>
                   {isPeekingOnline && (
                     <div
@@ -633,26 +796,47 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
               </div>
 
               <div className="flex flex-col gap-2.5 pt-2">
-                <button
-                  onClick={() => {
-                    tabletopSound.playBellChime();
-                    setPhase('VOTE');
-                    if (isOnline && isHost) {
-                      void pushState('VOTE', locationName, infiltratorUid, {}, '', '');
-                    }
-                  }}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg brass-plaque font-bold text-xs transition-all cursor-pointer"
-                >
-                  <Vote className="w-4 h-4" />
-                  <span>Convoca il Voto del Consiglio</span>
-                </button>
-                <button
-                  onClick={() => setShowGuessLocationModal(true)}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-red-950/60 hover:bg-red-900/75 border border-red-600/60 text-red-200 font-semibold text-xs transition-colors cursor-pointer"
-                >
-                  <MapPin className="w-4 h-4" />
-                  <span>Colpo di Scena Infiltrato: Svela il Luogo!</span>
-                </button>
+                {(isHost || !isOnline) ? (
+                  <button
+                    onClick={() => {
+                      tabletopSound.playBellChime();
+                      setPhase('VOTE');
+                      if (isOnline) {
+                        void commitOnlineState({
+                          kind: 'MASCHERA_VENEZIANA',
+                          phase: 'VOTE',
+                          secretSalt,
+                          locationDigest,
+                          infiltratorDigest,
+                          revealedLocation: '',
+                          revealedInfiltrator: '',
+                          votes: {},
+                          resultTitle: '',
+                          resultSummary: '',
+                        });
+                      }
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg brass-plaque font-bold text-xs transition-all cursor-pointer"
+                  >
+                    <Vote className="w-4 h-4" />
+                    <span>Convoca il Voto del Consiglio</span>
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-lg bg-[#14100d] border border-stone-800 text-[11px] text-stone-400 text-center">
+                    Quando siete pronti, l&apos;organizzatore ({onlineRoom?.hostName}) convoca il voto su tutti i telefoni.
+                  </div>
+                )}
+
+                {/* Online: ONLY the Infiltrator's own phone sees the location-guess coup button! */}
+                {(!isOnline || onlineMyCard?.isInfiltrator) && (
+                  <button
+                    onClick={() => setShowGuessLocationModal(true)}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-red-950/60 hover:bg-red-900/75 border border-red-600/60 text-red-200 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    <MapPin className="w-4 h-4" />
+                    <span>Colpo di Scena Infiltrato: Svela il Luogo!</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -691,7 +875,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
             </div>
             <h2 className="text-2xl font-display font-bold text-stone-100">
               {isOnline
-                ? 'Chi accusi di essere la Maschera Infiltrata?'
+                ? 'Vota dal tuo telefono: chi è la Maschera Infiltrata?'
                 : `Voto di ${players[localVoterIdx]?.name}: chi è l'Infiltrato?`}
             </h2>
           </div>
@@ -699,14 +883,14 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
           {isOnline && currentUid && votes[currentUid] ? (
             <div className="p-4 rounded-xl parchment-surface text-center space-y-3">
               <p className="text-sm text-stone-200">
-                Il tuo sigillo di voto è nell&apos;urna. In attesa degli altri invitati ({Object.keys(votes).length}/{players.length})...
+                Il tuo sigillo di voto è nell&apos;urna. In attesa degli altri telefoni ({Object.keys(votes).length}/{players.length})...
               </p>
               {isHost && (
                 <button
-                  onClick={() => void resolveVotes(votes)}
+                  onClick={() => void resolveVotesManualOrLocal(votes)}
                   className="px-4 py-2 rounded-lg brass-plaque font-bold text-xs cursor-pointer"
                 >
-                  Apri l&apos;Urna e Proclama l&apos;Esito
+                  Apri l&apos;Urna Ora e Proclama l&apos;Esito
                 </button>
               )}
             </div>
@@ -718,7 +902,10 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                   onClick={() => void handleCastVote(p.id)}
                   className="flex items-center justify-between p-4 rounded-xl parchment-surface hover:border-amber-400 text-left transition-all cursor-pointer"
                 >
-                  <span className="font-semibold text-stone-100 text-sm">{p.name}</span>
+                  <span className="font-semibold text-stone-100 text-sm">
+                    {p.name}
+                    {isOnline && p.id === currentUid ? ' (Tu)' : ''}
+                  </span>
                   <Shield className="w-4 h-4 text-amber-400" />
                 </button>
               ))}
