@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A real-time multiplayer board game room synchronized across phones.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique shareable room code."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room creator."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Public display name of the host."
+        },
+        "activeGame": {
+          "type": "string",
+          "enum": [
+            "LOBBY",
+            "TOMBOLA",
+            "RISICO",
+            "CODICE_SEGRETO",
+            "MASCHERA_VENEZIANA",
+            "CAROVANA_TRIVIA"
+          ],
+          "description": "Currently active board game in the room."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "playing", "closed"],
+          "description": "Lifecycle status of the room; closed is terminal."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list of up to 8 active player UIDs in the room."
+        },
+        "gameState": {
+          "type": "object",
+          "description": "Native map containing the live synchronized state of the active game."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostName",
+        "activeGame",
+        "status",
+        "memberUids",
+        "gameState",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Public game seat of a player inside a room (no PII stored).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent room ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Public player nickname shown at the table."
+        },
+        "color": {
+          "type": "string",
+          "enum": ["red", "blue", "amber", "emerald", "purple", "cyan"],
+          "description": "Assigned pawn/army color."
+        },
+        "isHost": {
+          "type": "boolean",
+          "description": "Whether this member is the room host."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Session victories count."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "roomId",
+        "displayName",
+        "color",
+        "isHost",
+        "wins",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerSecret": {
+      "title": "PlayerSecret",
+      "description": "Private secret card (e.g. Venetian role or Risico objective) readable only by the target player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target player UID."
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent room ID."
+        },
+        "gameType": {
+          "type": "string",
+          "enum": ["TOMBOLA", "RISICO", "CODICE_SEGRETO", "MASCHERA_VENEZIANA", "CAROVANA_TRIVIA"],
+          "description": "Game type this secret applies to."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Secret data map (role, location, objective, etc.)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when secret was dealt."
+        }
+      },
+      "required": ["uid", "roomId", "gameType", "payload", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Multiplayer room documents holding room metadata, bounded memberUids (<= 8), and active gameState."
+    },
+    "/rooms/{roomId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Individual member profiles for each player seated in the room."
+    },
+    "/rooms/{roomId}/secrets/{memberId}": {
+      "schema": { "$ref": "#/entities/PlayerSecret" },
+      "description": "Per-player secret cards (secret objectives, masquerade roles) writable by room host and readable only by the target player."
+    }
+  }
+}

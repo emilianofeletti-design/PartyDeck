@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#141e19"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="#1b2a22" stroke="#d97706" stroke-width="10"/>
+  <!-- Dice & Tombola Token Motif -->
+  <rect x="116" y="130" width="140" height="140" rx="26" fill="#f4f1ea" stroke="#b45309" stroke-width="8"/>
+  <circle cx="152" cy="166" r="12" fill="#141e19"/>
+  <circle cx="186" cy="200" r="12" fill="#b91c1c"/>
+  <circle cx="220" cy="234" r="12" fill="#141e19"/>
+  <circle cx="316" cy="316" r="82" fill="#d97706" stroke="#fef3c7" stroke-width="8"/>
+  <text x="316" y="340" font-family="Georgia, serif" font-weight="bold" font-size="72" fill="#141e19" text-anchor="middle">90</text>
+</svg>

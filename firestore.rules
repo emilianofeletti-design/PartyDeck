@@ -1,0 +1,291 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(id) {
+      return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGameType(game) {
+      return game is string && game in [
+        'LOBBY',
+        'TOMBOLA',
+        'RISICO',
+        'CODICE_SEGRETO',
+        'MASCHERA_VENEZIANA',
+        'CAROVANA_TRIVIA'
+      ];
+    }
+
+    function isValidSecretGameType(game) {
+      return game is string && game in [
+        'TOMBOLA',
+        'RISICO',
+        'CODICE_SEGRETO',
+        'MASCHERA_VENEZIANA',
+        'CAROVANA_TRIVIA'
+      ];
+    }
+
+    function isValidColor(color) {
+      return color is string && color in ['red', 'blue', 'amber', 'emerald', 'purple', 'cyan'];
+    }
+
+    function isValidRoomStatus(status) {
+      return status is string && status in ['open', 'playing', 'closed'];
+    }
+
+    // --- Entity Validation Blueprints (Anti-Update-Gap) ---
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+        'roomId', 'hostUid', 'hostName', 'activeGame', 'status',
+        'memberUids', 'gameState', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'roomId', 'hostUid', 'hostName', 'activeGame', 'status',
+        'memberUids', 'gameState', 'createdAt', 'updatedAt'
+      ])
+      && data.roomId == roomId
+      && isValidRoomCode(data.roomId)
+      && isValidId(data.hostUid)
+      && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 30
+      && isValidGameType(data.activeGame)
+      && isValidRoomStatus(data.status)
+      && data.memberUids is list
+      && data.memberUids.size() >= 1
+      && data.memberUids.size() <= 8
+      && data.memberUids[0] is string
+      && data.gameState is map
+      && data.gameState.keys().size() <= 30
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMember(data, roomId, memberId) {
+      return data.keys().hasAll([
+        'uid', 'roomId', 'displayName', 'color', 'isHost', 'wins', 'joinedAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'roomId', 'displayName', 'color', 'isHost', 'wins', 'joinedAt', 'updatedAt'
+      ])
+      && data.uid == memberId
+      && isValidId(data.uid)
+      && data.roomId == roomId
+      && isValidRoomCode(data.roomId)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30
+      && isValidColor(data.color)
+      && data.isHost is bool
+      && data.wins is int && data.wins >= 0 && data.wins <= 10000
+      && data.joinedAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerSecret(data, roomId, memberId) {
+      return data.keys().hasAll(['uid', 'roomId', 'gameType', 'payload', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'roomId', 'gameType', 'payload', 'updatedAt'])
+      && data.uid == memberId
+      && isValidId(data.uid)
+      && data.roomId == roomId
+      && isValidRoomCode(data.roomId)
+      && isValidSecretGameType(data.gameType)
+      && data.payload is map
+      && data.payload.keys().size() <= 20
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Relational Master Gate Helpers ---
+    function roomDoc(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function isRoomMember(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId))
+        && request.auth.uid in roomDoc(roomId).data.memberUids;
+    }
+
+    function isRoomHost(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId))
+        && roomDoc(roomId).data.hostUid == request.auth.uid
+        && request.auth.uid in roomDoc(roomId).data.memberUids;
+    }
+
+    // --- Collection: /rooms/{roomId} ---
+    match /rooms/{roomId} {
+      // Single-document lookup by exact room code (no PII in document)
+      allow get: if isVerifiedUser() && isValidRoomCode(roomId);
+
+      // Pillar 8: Secure list query enforced via resource.data without get()/exists()
+      allow list: if isVerifiedUser() && request.auth.uid in resource.data.memberUids;
+
+      // Create room atomically alongside host member document (Pillar 7)
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+
+      // Action-Based Updates with Validation Blueprint & Terminal State Lock
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && existing().status != 'closed'
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: New player joins open/playing room atomically with member doc
+          (
+            !(request.auth.uid in existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
+          )
+          ||
+          // Action 2: Non-host member leaves room
+          (
+            request.auth.uid in existing().memberUids
+            && request.auth.uid != existing().hostUid
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          ||
+          // Action 3: Current room member updates live gameState during gameplay
+          (
+            request.auth.uid in existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['gameState', 'updatedAt'])
+          )
+          ||
+          // Action 4: Host switches activeGame, updates gameState, or changes room status (including closing)
+          (
+            existing().hostUid == request.auth.uid
+            && request.auth.uid in existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeGame', 'status', 'gameState', 'updatedAt'])
+          )
+        );
+
+      // Only host may delete a room
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && existing().hostUid == request.auth.uid;
+
+      // --- Subcollection: /rooms/{roomId}/members/{memberId} ---
+      match /members/{memberId} {
+        allow get: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && isRoomMember(roomId);
+
+        // No blind listing needed; clients subscribe to member docs via bounded room.memberUids
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidRoomMember(incoming(), roomId, memberId)
+          && incoming().wins == 0
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomId))
+          && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids
+          && (
+            (incoming().isHost == true && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid)
+            ||
+            (incoming().isHost == false && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid != request.auth.uid)
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && isValidRoomMember(incoming(), roomId, memberId)
+          && incoming().uid == existing().uid
+          && incoming().roomId == existing().roomId
+          && incoming().isHost == existing().isHost
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && isRoomMember(roomId)
+          && (
+            // Player updates their own displayName or color
+            (
+              memberId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'color', 'updatedAt'])
+            )
+            ||
+            // Any current member increments wins by +1 when recording a game victory
+            (
+              incoming().wins == existing().wins + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['wins', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || isRoomHost(roomId));
+      }
+
+      // --- Subcollection: /rooms/{roomId}/secrets/{memberId} ---
+      match /secrets/{memberId} {
+        // Strict Secret Isolation: ONLY the target player can read their own secret card!
+        allow get: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isRoomMember(roomId);
+
+        allow list: if false;
+
+        // Only room host can deal/update secret roles/objectives to active room members
+        allow create, update: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && isValidPlayerSecret(incoming(), roomId, memberId)
+          && incoming().updatedAt == request.time
+          && isRoomHost(roomId)
+          && memberId in roomDoc(roomId).data.memberUids;
+
+        allow delete: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(memberId)
+          && isRoomHost(roomId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Tavolo Sociale — Giochi di Società PWA",
+  "description": "Salotto digitale PWA open-source per giocare in gruppo a Dombola, Risico e classici giochi di società, pronto per la distribuzione gratuita su GitHub Pages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

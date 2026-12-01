@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #121a16;
+    color: #f4f1ea;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   TAVOLO SOCIALE — Materiali Tattili da Club (Feltro, Noce, Ottone, Pergamena)
+   ============================================================================ */
+
+/* Superficie in Panno Verde da Tavolo da Gioco con vignettatura e trama */
+.bg-baize-felt {
+  background-color: #11221a;
+  background-image:
+    radial-gradient(ellipse at 50% 35%, rgba(28, 68, 48, 0.55) 0%, rgba(12, 24, 18, 0.92) 75%, rgba(8, 15, 11, 1) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 2px,
+      transparent 2px,
+      transparent 4px
+    );
+}
+
+/* Cornice in Legno di Noce Scuro con filetto interno in ottone */
+.wood-walnut-frame {
+  background: linear-gradient(145deg, #2b1d14 0%, #1c120c 50%, #261810 100%);
+  border: 2px solid #4a3222;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 215, 150, 0.16),
+    inset 0 0 0 3px rgba(18, 10, 6, 0.65),
+    0 14px 32px -10px rgba(0, 0, 0, 0.7);
+}
+
+/* Cucitura dorata da tavolo da casinò/club */
+.baize-stitched {
+  position: relative;
+}
+.baize-stitched::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 1px dashed rgba(217, 167, 74, 0.25);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Targhetta in Ottone Satinato */
+.brass-plaque {
+  background: linear-gradient(135deg, #d4a349 0%, #f3cf7a 35%, #b88328 70%, #8f6218 100%);
+  color: #1a1207;
+  border: 1px solid #fbe29f;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    0 3px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Cilindretto 3D in Legno di Bosso ("Cippariello" della Tombola Napoletana) */
+.wood-token-3d {
+  background: radial-gradient(circle at 32% 28%, #f8e4bc 0%, #DFB77B 55%, #b38343 92%, #875d26 100%);
+  color: #8c1919;
+  border: 2px solid #754e1e;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 250, 235, 0.7),
+    inset 0 -3px 4px rgba(85, 50, 14, 0.65),
+    0 5px 10px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 1px 0 rgba(255, 245, 220, 0.6);
+}
+
+/* Cartella Tombola su Carta Avorio Anticata */
+.tombola-paper-card {
+  background: linear-gradient(180deg, #faf3e3 0%, #f1e4c8 100%);
+  color: #1f1710;
+  border: 2px solid #8c6639;
+  box-shadow:
+    inset 0 0 0 3px #faf3e3,
+    inset 0 0 0 4px #b8915e,
+    0 10px 24px -6px rgba(0, 0, 0, 0.6);
+}
+
+/* Pergamena Cartografica (Risico & Maschera Veneziana) */
+.parchment-surface {
+  background:
+    radial-gradient(circle at 50% 40%, rgba(44, 35, 24, 0.92) 0%, rgba(22, 18, 14, 0.98) 100%);
+  border: 1px solid rgba(212, 163, 73, 0.32);
+  box-shadow:
+    inset 0 0 36px rgba(0, 0, 0, 0.65),
+    0 10px 28px -8px rgba(0, 0, 0, 0.65);
+}
+
+/* Animazioni Fisiche */
+@keyframes panarielloShake {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  15% { transform: rotate(-11deg) translateY(-4px); }
+  30% { transform: rotate(10deg) translateY(-2px); }
+  45% { transform: rotate(-9deg) translateY(-5px); }
+  60% { transform: rotate(8deg) translateY(-2px); }
+  75% { transform: rotate(-5deg) translateY(-1px); }
+}
+
+.animate-panariello {
+  animation: panarielloShake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes diceTumble {
+  0% { transform: rotate(0deg) scale(0.85); }
+  25% { transform: rotate(-18deg) scale(1.1) translateY(-6px); }
+  50% { transform: rotate(16deg) scale(1.06) translateY(-3px); }
+  75% { transform: rotate(-8deg) scale(1.03); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.animate-dice-tumble {
+  animation: diceTumble 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cardReveal3D {
+  0% { transform: perspective(700px) rotateY(85deg) scale(0.94); opacity: 0.5; }
+  60% { transform: perspective(700px) rotateY(-8deg) scale(1.02); opacity: 1; }
+  100% { transform: perspective(700px) rotateY(0deg) scale(1); opacity: 1; }
+}
+
+.animate-card-reveal {
+  animation: cardReveal3D 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
