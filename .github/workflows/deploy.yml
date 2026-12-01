@@ -35,7 +35,7 @@ jobs:
 
       - name: Build PWA static bundle with isolated repo scope
         env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          GITHUB_PAGES_BASE: /${{ github.event.repository.name }}/
         run: npm run build
 
       - name: Setup Pages

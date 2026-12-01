@@ -143,3 +143,127 @@
   animation: cardReveal3D 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes cipparielloPop {
+  0% {
+    transform: scale(0.45) rotate(-18deg) translateY(14px);
+    opacity: 0;
+  }
+  58% {
+    transform: scale(1.16) rotate(5deg) translateY(-4px);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(0.96) rotate(-2deg) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-cippariello-pop {
+  animation: cipparielloPop 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes brassRingBurst {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.animate-brass-ring {
+  animation: brassRingBurst 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes smorfiaSlideIn {
+  0% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-smorfia-slide {
+  animation: smorfiaSlideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg) scale(0.9);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--confetti-dx, 24px), 92vh, 0) rotate(var(--confetti-rot, 540deg)) scale(0.85);
+    opacity: 0;
+  }
+}
+
+.animate-confetti-piece {
+  animation: confettiFall var(--confetti-dur, 2.4s) cubic-bezier(0.22, 0.61, 0.36, 1) var(--confetti-delay, 0s) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes prizeGlowPop {
+  0% {
+    transform: scale(0.78) translateY(-16px);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.05) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-prize-pop {
+  animation: prizeGlowPop 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes prizeAuraPulse {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.85;
+  }
+}
+
+.animate-prize-aura {
+  animation: prizeAuraPulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-panariello,
+  .animate-dice-tumble,
+  .animate-card-reveal,
+  .animate-cippariello-pop,
+  .animate-brass-ring,
+  .animate-smorfia-slide,
+  .animate-confetti-piece,
+  .animate-prize-pop,
+  .animate-prize-aura {
+    animation: none !important;
+  }
+}
+
+

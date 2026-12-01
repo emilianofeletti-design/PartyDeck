@@ -6,6 +6,7 @@ import {
   updateDoc,
   setDoc,
   writeBatch,
+  runTransaction,
   arrayUnion,
   arrayRemove,
   Unsubscribe,
@@ -229,6 +230,37 @@ export async function updateRoomGameState(
       gameState,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function mutateRoomGameState(
+  roomId: string,
+  mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+): Promise<Record<string, unknown> | null> {
+  const path = `rooms/${roomId}`;
+  try {
+    const roomRef = doc(db, 'rooms', roomId);
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) {
+        throw new Error('La stanza non esiste più.');
+      }
+      const data = snap.data() as OnlineRoomDoc;
+      if (data.status === 'closed') {
+        throw new Error('La stanza è stata chiusa.');
+      }
+      const current = (data.gameState || {}) as Record<string, unknown>;
+      const next = mutator(current);
+      if (!next) return null;
+      tx.update(roomRef, {
+        gameState: next,
+        updatedAt: serverTimestamp(),
+      });
+      return next;
+    });
+    return result;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

@@ -6,8 +6,10 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
-  const basePath = process.env.VITE_BASE_PATH || './';
-  const manifestBase = process.env.VITE_BASE_PATH || './';
+  const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
+  const basePath =
+    process.env.GITHUB_PAGES_BASE || (repoName ? `/${repoName}/` : './');
+  const manifestBase = basePath;
 
   return {
     base: basePath,
