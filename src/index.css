@@ -7,10 +7,20 @@
     --font-mono: 'JetBrains Mono', monospace;
   }
 
+  html, body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #121a16;
     color: #f4f1ea;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button, a, select, input {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -279,5 +289,24 @@
     animation: none !important;
   }
 }
+
+/* Mobile touch-scrolling & safe-area utilities */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.touch-pan-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
 
 

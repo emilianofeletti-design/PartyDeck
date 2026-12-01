@@ -15,6 +15,9 @@ import {
   Layers,
   Shield,
   FastForward,
+  Dices,
+  Users,
+  ScrollText,
 } from 'lucide-react';
 import { TablePlayer } from '../types/game';
 import { tabletopSound } from '../utils/soundEffects';
@@ -49,6 +52,7 @@ import {
 import { RisikoMapBoard, ARMY_COLOR_TOKENS } from './RisikoMapBoard';
 import { RisikoDiceTray } from './RisikoDiceTray';
 import { RisikoPrivateDesk } from './RisikoPrivateDesk';
+import { MobileCollapsible } from './MobileCollapsible';
 
 interface RisicoGameProps {
   players: TablePlayer[];
@@ -237,7 +241,21 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
 }) => {
   const isOnline = Boolean(onlineRoom && onPushGameState);
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
-  const activePlayers = useMemo(() => players.slice(0, 6), [players]);
+
+  // Regola App: 1 singolo giocatore per telefono (identità bloccata a questo dispositivo)
+  const myPhonePlayerId = useMemo(() => {
+    if (isOnline) return currentUid || null;
+    const firstHuman = players.slice(0, 6).find((p) => !p.isBot);
+    return firstHuman?.id ?? players[0]?.id ?? null;
+  }, [isOnline, currentUid, players]);
+
+  const activePlayers = useMemo(
+    () =>
+      players.slice(0, 6).map((p) =>
+        isOnline ? p : { ...p, isBot: p.id !== myPhonePlayerId }
+      ),
+    [players, isOnline, myPhonePlayerId]
+  );
 
   const [game, setGame] = useState<RisikoState | null>(null);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
@@ -247,11 +265,14 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
   const [deployStep, setDeployStep] = useState<number>(1);
   const [maneuverAmount, setManeuverAmount] = useState<number>(1);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
-  const [deskRevealed, setDeskRevealed] = useState<boolean>(false);
-  const [localViewerId, setLocalViewerId] = useState<string | null>(null);
+  const [deskRevealed, setDeskRevealed] = useState<boolean>(true);
   const [showRulesModal, setShowRulesModal] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(() => tabletopSound.isMuted());
+  const [fullscreenConquestCount, setFullscreenConquestCount] = useState<number>(1);
+  const [mobileDicePopupOpen, setMobileDicePopupOpen] = useState<boolean>(false);
+  const [mobileDeskPopupOpen, setMobileDeskPopupOpen] = useState<boolean>(false);
   const rollTimeoutRef = useRef<number | null>(null);
+  const prevSourceIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     return tabletopSound.subscribe(setMuted);
@@ -296,11 +317,10 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
     setSelectedSourceId(null);
     setSelectedTargetId(null);
     setSelectedCardIds([]);
-    setDeskRevealed(false);
+    setDeskRevealed(true);
 
     const { state, dealtObjectives } = buildInitialRisikoState(activePlayers, isOnline);
     setGame(state);
-    setLocalViewerId(activePlayers.find((p) => !p.isBot)?.id ?? activePlayers[0].id);
 
     if (isOnline && isHost) {
       if (onDealSecret) {
@@ -340,26 +360,13 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
     return activePlayers[game.currentTurnIdx % activePlayers.length] || activePlayers[0];
   }, [game, activePlayers]);
 
-  // Privacy: Online -> strictly locked to currentUid; Local -> active human player (or chosen human seat, behind curtain)
-  const viewerPlayer = useMemo(() => {
-    if (isOnline) {
-      return activePlayers.find((p) => p.id === currentUid) || null;
-    }
-    if (currentPlayer && !currentPlayer.isBot) {
-      if (localViewerId && activePlayers.some((p) => p.id === localViewerId && !p.isBot)) {
-        return activePlayers.find((p) => p.id === localViewerId) || currentPlayer;
-      }
-      return currentPlayer;
-    }
-    return (
-      activePlayers.find((p) => p.id === localViewerId && !p.isBot) ||
-      activePlayers.find((p) => !p.isBot) ||
-      activePlayers[0] ||
-      null
-    );
-  }, [isOnline, activePlayers, currentUid, currentPlayer, localViewerId]);
+  // Regola App: 1 singolo giocatore per telefono (questo dispositivo vede e controlla SOLO myPhonePlayerId)
+  const viewerPlayer = useMemo(
+    () => activePlayers.find((p) => p.id === myPhonePlayerId) || null,
+    [activePlayers, myPhonePlayerId]
+  );
 
-  // In local pass-and-play, hide the secret desk automatically when turn changes to another human
+  // Reset selezione territori al cambio turno
   const prevTurnIdxRef = useRef<number | null>(null);
   useEffect(() => {
     if (!game) return;
@@ -367,31 +374,39 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
       setSelectedSourceId(null);
       setSelectedTargetId(null);
       setSelectedCardIds([]);
-      if (!isOnline) {
-        setDeskRevealed(false);
-        const nextP = activePlayers[game.currentTurnIdx % activePlayers.length];
-        if (nextP && !nextP.isBot) {
-          setLocalViewerId(nextP.id);
-        }
-      }
     }
     prevTurnIdxRef.current = game.currentTurnIdx;
-  }, [game?.currentTurnIdx, isOnline, activePlayers, game]);
+  }, [game?.currentTurnIdx, game]);
 
   const isMyTurn = Boolean(
     game &&
       currentPlayer &&
       !game.winnerPlayerId &&
-      (!isOnline ? !currentPlayer.isBot : currentPlayer.id === currentUid)
+      currentPlayer.id === myPhonePlayerId
   );
 
-  // Sync chosenAttackDice when source changes
+  // Sync chosenAttackDice: default to maxDice (up to 3) when picking a new source territory, and clamp after combat losses
   useEffect(() => {
-    if (!game || !selectedSourceId) return;
+    if (!game || !selectedSourceId) {
+      prevSourceIdRef.current = null;
+      return;
+    }
     const srcArmies = game.territories[selectedSourceId]?.armies ?? 0;
     const maxDice = Math.max(1, Math.min(3, srcArmies - 1));
-    setChosenAttackDice((prev) => Math.min(maxDice, Math.max(1, prev)));
+    if (prevSourceIdRef.current !== selectedSourceId) {
+      prevSourceIdRef.current = selectedSourceId;
+      setChosenAttackDice(maxDice);
+    } else {
+      setChosenAttackDice((prev) => Math.min(maxDice, Math.max(1, prev)));
+    }
   }, [game, selectedSourceId]);
+
+  // Sync fullscreenConquestCount when pendingConquest appears
+  useEffect(() => {
+    if (game?.pendingConquest) {
+      setFullscreenConquestCount(game.pendingConquest.maxArmies);
+    }
+  }, [game?.pendingConquest]);
 
   // Sync maneuverAmount when maneuver source changes
   useEffect(() => {
@@ -659,7 +674,10 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
       let eliminatedDefender = false;
       let pendingConquest: PendingConquest | null = null;
       const nextHands = { ...currentState.handsByPlayer };
+      let nextDiscard = [...currentState.discardPile];
       const nextEliminatedBy = { ...currentState.eliminatedBy };
+      let nextPhase: TurnPhase = currentState.phase;
+      const extraLogs: string[] = [];
 
       if (remDef <= 0) {
         conquered = true;
@@ -693,6 +711,39 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
           if (lootCards.length > 0) {
             nextHands[attacker.id] = [...(nextHands[attacker.id] || []), ...lootCards];
             nextHands[defender.id] = [];
+
+            // Regola ufficiale: se ereditando le carte superi o raggiungi 5 carte a metà turno, scambio Tris immediato!
+            if (attacker.isBot) {
+              const ownedSet = new Set(getOwnedTerritories(attacker.id, nextTerritories));
+              while ((nextHands[attacker.id] || []).length >= 5) {
+                const bestTris = findBestTrisInHand(nextHands[attacker.id], ownedSet);
+                if (!bestTris) break;
+                const bonus = bestTris.evaluation.totalBonus;
+                nextHands[attacker.id] = nextHands[attacker.id].filter(
+                  (id) => !bestTris.cardIds.includes(id)
+                );
+                nextDiscard = [...nextDiscard, ...bestTris.cardIds];
+                const curTarget = nextTerritories[targetId];
+                nextTerritories[targetId] = {
+                  ...curTarget,
+                  armies: curTarget.armies + bonus,
+                };
+                extraLogs.push(
+                  `${attacker.name} (CPU) eredita ${lootCards.length} carte da ${defender.name} e gioca subito ${bestTris.evaluation.label} (+${bonus} armate in ${trgDef.shortName})!`
+                );
+              }
+            } else if ((nextHands[attacker.id] || []).length >= 5) {
+              if (!pendingConquest) {
+                nextPhase = 'RINFORZO';
+              }
+              extraLogs.push(
+                `${attacker.name} eredita ${lootCards.length} carte da ${defender.name} (${nextHands[attacker.id].length} carte in mano): scambia subito un Tris e schiera i rinforzi prima di proseguire l'attacco!`
+              );
+            } else {
+              extraLogs.push(
+                `${attacker.name} eredita ${lootCards.length} ${lootCards.length === 1 ? 'carta' : 'carte'} territorio da ${defender.name}!`
+              );
+            }
           }
         }
       } else {
@@ -763,20 +814,36 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
       const nextState: RisikoState = {
         ...currentState,
         territories: nextTerritories,
+        phase: winnerPlayerId ? currentState.phase : nextPhase,
         conqueredThisTurn: currentState.conqueredThisTurn || conquered,
         pendingConquest: winnerPlayerId ? null : pendingConquest,
         lastCombat: combatResult,
         combatSeq: currentState.combatSeq + 1,
         handsByPlayer: nextHands,
+        discardPile: nextDiscard,
         eliminatedBy: nextEliminatedBy,
         winnerPlayerId,
         revealedWinningObjective,
-        battleLog: [logMsg, ...currentState.battleLog.slice(0, 17)],
+        battleLog: [...extraLogs, logMsg, ...currentState.battleLog].slice(0, 18),
       };
 
-      if (conquered) {
-        setSelectedTargetId(null);
+      if (!attacker.isBot) {
+        if (conquered) {
+          setSelectedTargetId(null);
+          if (!pendingConquest) {
+            if (nextPhase === 'ATTACCO' && (nextTerritories[targetId]?.armies ?? 0) >= 2) {
+              setSelectedSourceId(targetId);
+            } else {
+              setSelectedSourceId(null);
+            }
+          }
+        } else if (remAtk < 2) {
+          // Il territorio attaccante è rimasto con 1 sola armata e non può più attaccare
+          setSelectedSourceId(null);
+          setSelectedTargetId(null);
+        }
       }
+
       await commitGameState(nextState);
       return nextState;
     },
@@ -817,7 +884,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
   // Conferma Avanzata Post-Conquista
   const handleConfirmConquestMove = useCallback(
     async (desiredTotalInTarget: number) => {
-      if (!game || !game.pendingConquest || !isMyTurn) return;
+      if (!game || !game.pendingConquest || !isMyTurn || !currentPlayer) return;
       const { fromId, toId, minArmies, maxArmies } = game.pendingConquest;
       const clamped = Math.max(minArmies, Math.min(maxArmies, desiredTotalInTarget));
       const extraToShift = clamped - minArmies;
@@ -833,20 +900,31 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
         [toId]: { ...trg, armies: trg.armies + extraToShift },
       };
 
+      // Se l'attaccante ha ereditato carte raggiungendo 5+ carte in mano, passa in RINFORZO per scambiare subito il Tris!
+      const attackerCardsCount = (game.handsByPlayer[currentPlayer.id] || []).length;
+      const forceMidTurnTris = attackerCardsCount >= 5;
+
       const nextState: RisikoState = {
         ...game,
         territories: nextTerr,
+        phase: forceMidTurnTris ? 'RINFORZO' : game.phase,
         pendingConquest: null,
         battleLog: [
-          `Avanzata confermata: ${clamped} armate schierate in ${TERRITORY_MAP[toId]?.name}.`,
+          `Avanzata confermata: ${clamped} armate schierate in ${TERRITORY_MAP[toId]?.name}.${
+            forceMidTurnTris ? ' Scambia ora il Tris obbligatorio (5+ carte)!' : ''
+          }`,
           ...game.battleLog.slice(0, 17),
         ],
       };
-      setSelectedSourceId(toId);
+      if (!forceMidTurnTris && clamped >= 2) {
+        setSelectedSourceId(toId);
+      } else {
+        setSelectedSourceId(null);
+      }
       setSelectedTargetId(null);
       await commitGameState(nextState);
     },
-    [game, isMyTurn, commitGameState]
+    [game, isMyTurn, currentPlayer, commitGameState]
   );
 
   // Conferma Spostamento Strategico Ufficiale (1 solo per turno -> chiude il turno!)
@@ -1018,12 +1096,21 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
       // 3. FASE 2: ATTACCO
       if (game.phase === 'ATTACCO') {
         if (tState.ownerId === currentPlayer.id) {
+          if (selectedSourceId === tDef.id) {
+            setSelectedSourceId(null);
+            setSelectedTargetId(null);
+            return;
+          }
           if (tState.armies < 2) return;
           setSelectedSourceId(tDef.id);
           setSelectedTargetId(null);
           return;
         }
         if (selectedSourceId) {
+          if (selectedTargetId === tDef.id) {
+            setSelectedTargetId(null);
+            return;
+          }
           const srcDef = TERRITORY_MAP[selectedSourceId];
           if (srcDef?.neighbors.includes(tDef.id)) {
             setSelectedTargetId(tDef.id);
@@ -1078,20 +1165,29 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
     }
 
     const timer = window.setTimeout(() => {
-      // A. Schieramento Iniziale Bot
+      // A. Schieramento Iniziale Bot (distribuisce le armate del turno sui fronti migliori)
       if (game.setupStage === 'PIAZZAMENTO') {
-        const decision = computeDeterministicRisicoReinforcement(
-          currentPlayer.id,
-          game.territories,
-          TERRITORIES
-        );
-        if (!decision) return;
         const qty = game.placementLeftThisTurn;
-        const targetSt = game.territories[decision.territoryId];
-        const nextTerr = {
-          ...game.territories,
-          [decision.territoryId]: { ...targetSt, armies: targetSt.armies + qty },
-        };
+        const nextTerr = { ...game.territories };
+        const placedCounts: Record<string, number> = {};
+
+        for (let i = 0; i < qty; i++) {
+          const decision = computeDeterministicRisicoReinforcement(
+            currentPlayer.id,
+            nextTerr,
+            TERRITORIES
+          );
+          if (!decision) break;
+          const targetSt = nextTerr[decision.territoryId];
+          nextTerr[decision.territoryId] = { ...targetSt, armies: targetSt.armies + 1 };
+          placedCounts[decision.territoryId] = (placedCounts[decision.territoryId] || 0) + 1;
+        }
+
+        const summaryParts = Object.entries(placedCounts).map(
+          ([tId, count]) => `+${count} in ${TERRITORY_MAP[tId]?.shortName}`
+        );
+        if (summaryParts.length === 0) return;
+
         const nextInitLeft = {
           ...game.initialArmiesLeft,
           [currentPlayer.id]: Math.max(0, (game.initialArmiesLeft[currentPlayer.id] ?? 0) - qty),
@@ -1103,7 +1199,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
           initialArmiesLeft: nextInitLeft,
           placementLeftThisTurn: 0,
           battleLog: [
-            `${currentPlayer.name} (CPU) schiera +${qty} in ${TERRITORY_MAP[decision.territoryId]?.shortName}.`,
+            `${currentPlayer.name} (CPU) schiera ${summaryParts.join(', ')}.`,
             ...game.battleLog.slice(0, 17),
           ],
         });
@@ -1111,44 +1207,56 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
         return;
       }
 
-      // B. Fase Rinforzo Bot (gioca Tris se ne ha uno valido, poi schiera)
+      // B. Fase Rinforzo Bot (gioca Tris se ne ha uno valido, poi distribuisce i rinforzi sui fronti caldi)
       if (game.phase === 'RINFORZO') {
-        const botHand = game.handsByPlayer[currentPlayer.id] || [];
+        let workingHand = [...(game.handsByPlayer[currentPlayer.id] || [])];
         const ownedSet = new Set(getOwnedTerritories(currentPlayer.id, game.territories));
-        const bestTris = findBestTrisInHand(botHand, ownedSet);
 
         let bonusFromTris = 0;
-        let nextHands = game.handsByPlayer;
-        let nextDiscard = game.discardPile;
+        let nextDiscard = [...game.discardPile];
         const extraLogs: string[] = [];
 
-        if (bestTris) {
-          bonusFromTris = bestTris.evaluation.totalBonus;
-          nextHands = {
-            ...game.handsByPlayer,
-            [currentPlayer.id]: botHand.filter((id) => !bestTris.cardIds.includes(id)),
-          };
-          nextDiscard = [...game.discardPile, ...bestTris.cardIds];
+        while (workingHand.length >= 3) {
+          const bestTris = findBestTrisInHand(workingHand, ownedSet);
+          if (!bestTris) break;
+          bonusFromTris += bestTris.evaluation.totalBonus;
+          workingHand = workingHand.filter((id) => !bestTris.cardIds.includes(id));
+          nextDiscard = [...nextDiscard, ...bestTris.cardIds];
           extraLogs.push(
-            `${currentPlayer.name} (CPU) gioca ${bestTris.evaluation.label} (+${bonusFromTris} armate).`
+            `${currentPlayer.name} (CPU) gioca ${bestTris.evaluation.label} (+${bestTris.evaluation.totalBonus} armate).`
           );
+          if (workingHand.length < 5) break;
         }
 
+        const nextHands = {
+          ...game.handsByPlayer,
+          [currentPlayer.id]: workingHand,
+        };
+
         const totalToPlace = game.reinforcementsLeft + bonusFromTris;
-        const decision = computeDeterministicRisicoReinforcement(
-          currentPlayer.id,
-          game.territories,
-          TERRITORIES
+        const nextTerr = { ...game.territories };
+        const placedCounts: Record<string, number> = {};
+
+        for (let i = 0; i < totalToPlace; i++) {
+          const decision = computeDeterministicRisicoReinforcement(
+            currentPlayer.id,
+            nextTerr,
+            TERRITORIES
+          );
+          if (!decision) break;
+          const tSt = nextTerr[decision.territoryId];
+          nextTerr[decision.territoryId] = { ...tSt, armies: tSt.armies + 1 };
+          placedCounts[decision.territoryId] = (placedCounts[decision.territoryId] || 0) + 1;
+        }
+
+        const summaryParts = Object.entries(placedCounts).map(
+          ([tId, count]) => `+${count} in ${TERRITORY_MAP[tId]?.shortName}`
         );
-        if (!decision) {
+        if (summaryParts.length === 0 && totalToPlace > 0) {
           void finishCurrentTurn(game);
           return;
         }
-        const tSt = game.territories[decision.territoryId];
-        const nextTerr = {
-          ...game.territories,
-          [decision.territoryId]: { ...tSt, armies: tSt.armies + totalToPlace },
-        };
+
         tabletopSound.playTokenPlace();
         void commitGameState({
           ...game,
@@ -1158,9 +1266,9 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
           handsByPlayer: nextHands,
           discardPile: nextDiscard,
           battleLog: [
-            `${currentPlayer.name} (CPU) schiera +${totalToPlace} armate in ${
-              TERRITORY_MAP[decision.territoryId]?.shortName
-            }.`,
+            ...(summaryParts.length > 0
+              ? [`${currentPlayer.name} (CPU) rinforza: ${summaryParts.join(', ')}.`]
+              : []),
             ...extraLogs,
             ...game.battleLog.slice(0, 15),
           ],
@@ -1301,49 +1409,79 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
       }
     : null;
 
-  const humanLocalPlayers = activePlayers.filter((p) => !p.isBot);
-
   return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-5">
       {/* Top Game HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={onBackToLobby}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Salotto</span>
-          </button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
-                WarWorld · Conquista Mondiale
-              </h1>
-              {isOnline && (
-                <span className="inline-flex items-center gap-1 text-xs font-mono-num text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" />
-                  Live {onlineRoom?.roomId}
-                </span>
-              )}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Torna al Salotto"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Salotto</span>
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base sm:text-2xl font-display font-bold text-stone-100 truncate">
+                  WarWorld
+                  <span className="hidden sm:inline"> · Conquista Mondiale</span>
+                </h1>
+                {isOnline && (
+                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-mono-num text-emerald-400 shrink-0">
+                    <Wifi className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    <span className="hidden sm:inline">Live </span>{onlineRoom?.roomId}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-stone-400 mt-0.5 truncate">
+                <span>{game.setupStage === 'PIAZZAMENTO' ? 'Schieramento' : `Round ${game.roundNumber}`}</span>
+                <span aria-hidden="true">·</span>
+                <span className="hidden sm:inline">42 Territori &amp; 6 Continenti · </span>
+                <span>Dadi 3 vs 3</span>
+                <span className="hidden md:inline"> · 44 Carte &amp; 14 Obiettivi</span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400 mt-0.5">
-              <span>{game.setupStage === 'PIAZZAMENTO' ? 'Schieramento Iniziale' : `Round ${game.roundNumber}`}</span>
-              <span aria-hidden="true">·</span>
-              <span>42 Territori &amp; 6 Continenti</span>
-              <span aria-hidden="true">·</span>
-              <span>Dadi 3 vs 3</span>
-              <span aria-hidden="true">·</span>
-              <span>44 Carte &amp; 14 Obiettivi</span>
-            </div>
+          </div>
+
+          {/* Mobile compact action icons */}
+          <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowRulesModal(true)}
+              className="w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-amber-400 cursor-pointer"
+              aria-label="Regole WarWorld"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMuted(tabletopSound.toggleMute())}
+              className="w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 cursor-pointer"
+              aria-label={muted ? 'Attiva audio' : 'Disattiva audio'}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => void initMatch()}
+                className="w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-200 cursor-pointer"
+                aria-label="Nuova Partita"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           {/* Phase Stepper (visible during main game) */}
           {game.setupStage === 'GIOCO' && (
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-900 border border-stone-800 text-xs">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-900 border border-stone-800 text-xs w-full sm:w-auto justify-between sm:justify-start">
               {(['RINFORZO', 'ATTACCO', 'MANOVRA'] as TurnPhase[]).map((pName, idx) => {
                 const blockedByReinforce =
                   pName !== 'RINFORZO' &&
@@ -1368,13 +1506,13 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       setSelectedTargetId(null);
                       void commitGameState({ ...game, phase: pName });
                     }}
-                    className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
+                    className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 text-[11px] sm:text-xs ${
                       game.phase === pName
                         ? 'bg-amber-500 text-stone-950 font-semibold'
                         : 'text-stone-400 hover:text-stone-200'
                     }`}
                   >
-                    {idx + 1}. {pName === 'MANOVRA' ? 'SPOSTAMENTO' : pName}
+                    {idx + 1}. {pName === 'MANOVRA' ? 'SPOSTA' : pName}
                   </button>
                 );
               })}
@@ -1384,7 +1522,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
           <button
             type="button"
             onClick={() => setShowRulesModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/50 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/50 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5 text-amber-400" />
             <span>Regole</span>
@@ -1393,7 +1531,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
           <button
             type="button"
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="hidden sm:flex p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva audio' : 'Disattiva audio'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1403,7 +1541,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
             <button
               type="button"
               onClick={() => void initMatch()}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Nuova Partita</span>
@@ -1412,27 +1550,23 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
         </div>
       </div>
 
-      {/* Per-Phone Personal Identity Bar in Online Mode */}
-      {isOnline && viewerPlayer && (
+      {/* Per-Phone Personal Identity Bar (1 Telefono = 1 Giocatore) */}
+      {viewerPlayer && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border text-xs ${
             isMyTurn
               ? 'bg-emerald-950/45 border-emerald-500/70 text-emerald-100'
               : 'bg-[#161c18] border-stone-800 text-stone-300'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`w-3 h-3 rounded-full shrink-0 ${
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                 ARMY_COLOR_TOKENS[viewerPlayer.color].dot
               }`}
             />
             <span className="font-semibold text-stone-100">
-              Il tuo telefono: {viewerPlayer.name}
-            </span>
-            <span className="text-stone-600" aria-hidden="true">·</span>
-            <span className="text-stone-300">
-              Armate {ARMY_COLOR_TOKENS[viewerPlayer.color].name}
+              {viewerPlayer.name} (Questo Telefono)
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="font-mono-num text-amber-300 font-semibold">
@@ -1440,25 +1574,44 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="font-mono-num text-stone-200">
-              {viewerHand.length} {viewerHand.length === 1 ? 'carta privata' : 'carte private'}
+              {viewerHand.length} {viewerHand.length === 1 ? 'carta' : 'carte'}
             </span>
           </div>
-          <div className="font-mono-num font-bold text-xs">
+          <div className="font-mono-num font-bold text-[11px] sm:text-xs">
             {game.winnerPlayerId
               ? `Vince ${winnerPlayer?.name}`
               : isMyTurn
-              ? 'È IL TUO TURNO · GIOCA DAL TUO TELEFONO'
-              : `In attesa di ${currentPlayer.name}...`}
+              ? 'È IL TUO TURNO'
+              : `Turno di ${currentPlayer.name}${currentPlayer.isBot ? ' (CPU)' : ''}`}
           </div>
         </div>
       )}
 
-      {/* Main Tactical Layout: 8 cols Parchment Map + 4 cols Dice Tray & Private Desk */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN: Turn Action Bar + Illustrated 42-Territory Map + Commanders Roster */}
-        <div className="xl:col-span-8 space-y-5">
-          {/* Active Turn Guidance Strip */}
-          <div className="rounded-xl wood-walnut-frame p-3.5 space-y-3">
+      {/* Instant Objective Victory Claim Banner (always visible even if private desk is closed) */}
+      {viewerObjective.fulfilled && !game.winnerPlayerId && viewerPlayer && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-950/85 border-2 border-emerald-400 text-emerald-50 shadow-lg">
+          <div className="flex items-center gap-2.5">
+            <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
+            <div className="text-xs sm:text-sm">
+              <span className="font-bold text-amber-300">Obiettivo Segreto Completato!</span>{' '}
+              <span>({viewerObjective.progressText}) — Rivela la carta per vincere subito la partita!</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleClaimObjectiveVictory()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg brass-plaque text-xs font-bold cursor-pointer shrink-0"
+          >
+            <Trophy className="w-4 h-4" />
+            <span>Rivela Obiettivo e Vinci!</span>
+          </button>
+        </div>
+      )}
+
+      {/* Main Tactical Layout: On mobile -> Map -> Dice Tray & Private Desk -> Commanders Roster; On xl -> 8 cols Map+Roster | 4 cols Dice+Desk */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-5 items-start">
+        {/* SECTION A: Turn Action Bar + Illustrated 42-Territory Map */}
+        <div className="xl:col-span-8 xl:col-start-1 xl:row-start-1 rounded-xl wood-walnut-frame p-2.5 sm:p-3.5 space-y-2.5 sm:space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-[#14100d] border border-stone-800">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span
@@ -1584,26 +1737,58 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       <strong className="text-amber-300">{selectedSourceDef.name}</strong> →{' '}
                       <strong className="text-emerald-300">{selectedTargetDef.name}</strong>
                     </span>
-                    <input
-                      type="range"
-                      min={1}
-                      max={Math.max(1, selectedSourceArmies - 1)}
-                      value={maneuverAmount}
-                      onChange={(e) => setManeuverAmount(Number(e.target.value))}
-                      className="w-28 accent-emerald-400 cursor-pointer"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setManeuverAmount((prev) => Math.max(1, prev - 1))}
+                        className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                      >
+                        -1
+                      </button>
+                      <input
+                        type="range"
+                        min={1}
+                        max={Math.max(1, selectedSourceArmies - 1)}
+                        value={maneuverAmount}
+                        onChange={(e) => setManeuverAmount(Number(e.target.value))}
+                        className="w-24 sm:w-28 accent-emerald-400 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setManeuverAmount((prev) =>
+                            Math.min(Math.max(1, selectedSourceArmies - 1), prev + 1)
+                          )
+                        }
+                        className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                      >
+                        +1
+                      </button>
+                    </div>
                     <span className="font-mono-num font-bold text-amber-300">
                       {maneuverAmount} {maneuverAmount === 1 ? 'armata' : 'armate'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleConfirmStrategicManeuver()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Sposta e Chiudi Turno</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSourceId(null);
+                        setSelectedTargetId(null);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmStrategicManeuver()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Sposta e Chiudi Turno</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1627,195 +1812,514 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                   : null
               }
               onTerritoryClick={(tDef) => void handleTerritoryClick(tDef)}
-            />
-          </div>
-
-          {/* Commanders Table Roster (Strictly NO opponent card contents shown — only counts!) */}
-          <div className="rounded-xl bg-[#161c18] border border-stone-800 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-800">
-              <h2 className="text-base font-display font-bold text-stone-100">
-                Stato Maggiore dei Comandanti
-              </h2>
-              {currentBreakdown && game.setupStage === 'GIOCO' && (
-                <span className="text-xs text-stone-400 font-mono-num">
-                  Rinforzo base di {currentPlayer.name}: +{currentBreakdown.territoryBonus} terr.
-                  {currentBreakdown.continentBonuses.length > 0 &&
-                    ` + ${currentBreakdown.continentBonuses
-                      .map((b) => `${b.continent.name} +${b.bonus}`)
-                      .join(', ')}`}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {activePlayers.map((p, idx) => {
-                const owned = getOwnedTerritories(p.id, game.territories);
-                const totalArmies = owned.reduce(
-                  (sum, id) => sum + (game.territories[id]?.armies ?? 0),
-                  0
-                );
-                const conts = getControlledContinents(p.id, game.territories);
-                const cardsCount = (game.handsByPlayer[p.id] || []).length;
-                const isTurn = idx === game.currentTurnIdx % activePlayers.length;
-                const isEliminated = owned.length === 0;
-                const token = ARMY_COLOR_TOKENS[p.color];
-
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-lg p-3 border transition-colors ${
-                      isTurn
-                        ? 'bg-amber-950/25 border-amber-500/60'
-                        : isEliminated
-                        ? 'bg-[#111512] border-stone-800/60 opacity-50'
-                        : 'bg-[#121714] border-stone-800/90'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={`w-3 h-3 rounded-full shrink-0 ${token.dot}`} />
-                        <span className="text-sm font-semibold text-stone-100 truncate">
-                          {p.name}
-                          {p.id === currentUid ? ' (Tu)' : ''}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-mono-num text-stone-400 shrink-0">
-                        {isEliminated
-                          ? 'Eliminato'
-                          : isTurn
-                          ? 'In turno'
-                          : game.setupStage === 'PIAZZAMENTO'
-                          ? `Riserva ${game.initialArmiesLeft[p.id] ?? 0}`
-                          : ''}
+              actionOverlaySlot={
+                <div className="space-y-2">
+                  {/* Compact Turn & Phase Bar inside Fullscreen Map */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#14100d] border border-stone-800 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                          ARMY_COLOR_TOKENS[currentPlayer.color].badge
+                        }`}
+                      >
+                        {currentPlayer.name}
+                      </span>
+                      <span className="text-stone-200 text-[11px] sm:text-xs">
+                        {game.setupStage === 'PIAZZAMENTO'
+                          ? `Schiera ${game.placementLeftThisTurn} armate`
+                          : game.pendingConquest
+                          ? `Avanzata in ${TERRITORY_MAP[game.pendingConquest.toId]?.shortName}`
+                          : game.phase === 'RINFORZO'
+                          ? `Rinforzo: ${game.reinforcementsLeft} armate${mustTradeTris ? ' (Tris obblig.!)' : ''}`
+                          : game.phase === 'ATTACCO'
+                          ? selectedSourceDef && selectedTargetDef
+                            ? `${selectedSourceDef.shortName} (${selectedSourceArmies}) → ${selectedTargetDef.shortName} (${selectedTargetArmies})`
+                            : 'Attacco: tocca un tuo territorio (2+) e un nemico'
+                          : 'Manovra: tocca origine e destinazione alleata'}
                       </span>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-300 font-mono-num">
-                      <span>{owned.length} terr.</span>
-                      <span className="text-stone-600" aria-hidden="true">·</span>
-                      <span>{totalArmies} armate</span>
-                      <span className="text-stone-600" aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 text-amber-300/90">
-                        <Layers className="w-3 h-3" />
-                        {cardsCount} {cardsCount === 1 ? 'carta' : 'carte'}
-                      </span>
-                    </div>
+                    {isMyTurn && !game.winnerPlayerId && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(game.setupStage === 'PIAZZAMENTO' ||
+                          (game.phase === 'RINFORZO' && game.reinforcementsLeft > 0)) && (
+                          <div className="flex items-center gap-0.5 bg-stone-900 border border-stone-800 rounded p-0.5 text-[10px]">
+                            {[1, 3, 5].map((step) => (
+                              <button
+                                key={step}
+                                type="button"
+                                onClick={() => setDeployStep(step)}
+                                className={`px-1.5 py-0.5 rounded font-mono-num font-bold cursor-pointer ${
+                                  deployStep === step ? 'bg-amber-500 text-stone-950' : 'text-stone-400'
+                                }`}
+                              >
+                                +{step}
+                              </button>
+                            ))}
+                          </div>
+                        )}
 
-                    {conts.length > 0 && (
-                      <div className="mt-1.5 text-[11px] text-emerald-300 truncate">
-                        Continenti: {conts.map((c) => `${CONTINENTS[c].name} (+${CONTINENTS[c].bonus})`).join(', ')}
+                        {game.setupStage === 'GIOCO' &&
+                          game.phase === 'RINFORZO' &&
+                          game.reinforcementsLeft === 0 &&
+                          !mustTradeTris && (
+                            <button
+                              type="button"
+                              onClick={() => void commitGameState({ ...game, phase: 'ATTACCO' })}
+                              className="px-2.5 py-1 rounded bg-red-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Attacca
+                            </button>
+                          )}
+
+                        {game.setupStage === 'GIOCO' && game.phase === 'ATTACCO' && !game.pendingConquest && (
+                          <button
+                            type="button"
+                            disabled={isRollingDice}
+                            onClick={() => {
+                              setSelectedSourceId(null);
+                              setSelectedTargetId(null);
+                              void commitGameState({ ...game, phase: 'MANOVRA' });
+                            }}
+                            className="px-2.5 py-1 rounded bg-stone-800 text-stone-200 text-[11px] font-medium cursor-pointer"
+                          >
+                            Spostamento
+                          </button>
+                        )}
+
+                        {game.setupStage === 'GIOCO' &&
+                          (game.phase === 'ATTACCO' || game.phase === 'MANOVRA') &&
+                          !game.pendingConquest && (
+                            <button
+                              type="button"
+                              disabled={isRollingDice}
+                              onClick={() => void finishCurrentTurn()}
+                              className="px-2.5 py-1 rounded brass-plaque text-[11px] font-bold cursor-pointer"
+                            >
+                              Fine Turno
+                            </button>
+                          )}
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
 
-        {/* RIGHT COLUMN: Animated 3v3 Dice Tray + Strict Private Cards/Objectives Desk + Battle Chronicle */}
-        <div className="xl:col-span-4 space-y-5">
-          {/* 1. Vassoio Lancio Dadi 3 vs 3 */}
-          <RisikoDiceTray
-            canAttackNow={
-              isMyTurn &&
-              game.setupStage === 'GIOCO' &&
-              game.phase === 'ATTACCO' &&
-              !game.winnerPlayerId
-            }
-            sourceName={selectedSourceDef?.name || null}
-            targetName={selectedTargetDef?.name || null}
-            sourceArmies={selectedSourceArmies}
-            targetArmies={selectedTargetArmies}
-            chosenAttackDice={chosenAttackDice}
-            onChangeAttackDice={setChosenAttackDice}
-            isRolling={isRollingDice}
-            onRollAttack={handleRollAttack}
-            lastCombat={game.lastCombat}
-            combatSeq={game.combatSeq}
-            pendingConquest={pendingConquestInfo}
-            isMyTurn={isMyTurn}
-            onConfirmConquestMove={(qty) => void handleConfirmConquestMove(qty)}
-          />
+                  {/* Fullscreen Inline Attack Launcher */}
+                  {isMyTurn &&
+                    game.setupStage === 'GIOCO' &&
+                    game.phase === 'ATTACCO' &&
+                    !game.pendingConquest &&
+                    selectedSourceDef &&
+                    selectedTargetDef && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-red-950/60 border border-red-500/60 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-stone-300">Dadi:</span>
+                          {[1, 2, 3].map((d) => {
+                            const maxAtk = Math.max(1, Math.min(3, selectedSourceArmies - 1));
+                            const disabled = d > maxAtk || isRollingDice;
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => setChosenAttackDice(d)}
+                                className={`px-2 py-1 rounded font-mono-num text-[11px] font-bold cursor-pointer disabled:opacity-30 ${
+                                  chosenAttackDice === d
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-stone-900 text-stone-300'
+                                }`}
+                              >
+                                {d}d
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSourceId(null);
+                              setSelectedTargetId(null);
+                            }}
+                            className="px-2 py-1 rounded bg-stone-800 text-stone-300 text-[11px] cursor-pointer"
+                          >
+                            Annulla
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRollingDice}
+                            onClick={handleRollAttack}
+                            className="px-3 py-1 rounded bg-gradient-to-r from-red-700 to-amber-600 text-white font-bold text-[11px] cursor-pointer"
+                          >
+                            {isRollingDice ? 'Lancio...' : `Lancia vs ${selectedTargetDef.shortName}`}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-          {/* Local pass-and-play seat switcher (strictly hidden behind privacy curtain when switched) */}
-          {!isOnline && humanLocalPlayers.length > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#141916] border border-stone-800 text-xs">
-              <span className="text-stone-400">Mano privata di:</span>
-              <div className="flex flex-wrap items-center gap-1">
-                {humanLocalPlayers.map((hp) => (
+                  {/* Fullscreen Inline Post-Conquest Advance Bar */}
+                  {isMyTurn && game.pendingConquest && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-950/75 border border-amber-500/70 text-xs">
+                      <span className="text-amber-200 font-semibold text-[11px]">
+                        Avanza in {TERRITORY_MAP[game.pendingConquest.toId]?.shortName}:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFullscreenConquestCount((c) =>
+                              Math.max(game.pendingConquest!.minArmies, c - 1)
+                            )
+                          }
+                          className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                        >
+                          -1
+                        </button>
+                        <span className="font-mono-num font-bold text-amber-300 px-1.5">
+                          {fullscreenConquestCount} arm.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFullscreenConquestCount((c) =>
+                              Math.min(game.pendingConquest!.maxArmies, c + 1)
+                            )
+                          }
+                          className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                        >
+                          +1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmConquestMove(fullscreenConquestCount)}
+                          className="px-3 py-1 rounded brass-plaque text-[11px] font-bold cursor-pointer"
+                        >
+                          Conferma
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Fullscreen Inline Maneuver Bar */}
+                  {isMyTurn &&
+                    game.setupStage === 'GIOCO' &&
+                    game.phase === 'MANOVRA' &&
+                    selectedSourceDef &&
+                    selectedTargetDef && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-950/75 border border-emerald-500/70 text-xs">
+                        <span className="text-emerald-200 text-[11px]">
+                          {selectedSourceDef.shortName} → {selectedTargetDef.shortName}:
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setManeuverAmount((prev) => Math.max(1, prev - 1))}
+                            className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                          >
+                            -1
+                          </button>
+                          <span className="font-mono-num font-bold text-amber-300 px-1">
+                            {maneuverAmount} arm.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManeuverAmount((prev) =>
+                                Math.min(Math.max(1, selectedSourceArmies - 1), prev + 1)
+                              )
+                            }
+                            className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmStrategicManeuver()}
+                            className="px-3 py-1 rounded bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
+                          >
+                            Sposta e Chiudi
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                </div>
+              }
+            />
+
+            {/* Mobile Quick Tactical Strip right under the Map (xl:hidden) */}
+            <div className="xl:hidden space-y-2">
+              {/* Mandatory 5+ cards Tris alert button on mobile */}
+              {isMyTurn && mustTradeTris && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-amber-950/75 border border-amber-500/80 text-xs">
+                  <span className="text-amber-200 font-semibold">
+                    Hai {viewerHand.length} carte: scambia subito un Tris!
+                  </span>
                   <button
-                    key={hp.id}
                     type="button"
                     onClick={() => {
-                      if (hp.id !== viewerPlayer?.id) {
-                        setDeskRevealed(false);
-                        setSelectedCardIds([]);
-                        setLocalViewerId(hp.id);
-                      }
+                      setDeskRevealed(true);
+                      setMobileDeskPopupOpen(true);
                     }}
-                    className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
-                      viewerPlayer?.id === hp.id
-                        ? 'bg-amber-500 text-stone-950 font-semibold'
-                        : 'bg-stone-900 text-stone-300 hover:text-white'
-                    }`}
+                    className="px-3 py-1.5 rounded-lg brass-plaque font-bold text-xs cursor-pointer shrink-0"
                   >
-                    {hp.name}
+                    Apri Carte &amp; Tris
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
+                </div>
+              )}
 
-          {/* 2. Mano Privata Carte Territorio & Carta Obiettivo Segreto */}
-          <RisikoPrivateDesk
-            viewerPlayer={viewerPlayer}
-            isOnline={isOnline}
-            isMyTurn={isMyTurn && viewerPlayer?.id === currentPlayer.id}
-            canTradeTrisNow={canTradeTrisNow}
-            mustTradeTris={mustTradeTris && viewerPlayer?.id === currentPlayer.id}
-            handCardIds={viewerHand}
-            ownedTerritoryIds={viewerOwnedSet}
-            selectedCardIds={selectedCardIds}
-            onToggleSelectCard={(cardId) => {
-              setSelectedCardIds((prev) =>
-                prev.includes(cardId)
-                  ? prev.filter((id) => id !== cardId)
-                  : prev.length < 3
-                  ? [...prev, cardId]
-                  : [...prev.slice(1), cardId]
-              );
-            }}
-            onSelectCardSet={(ids) => setSelectedCardIds(ids)}
-            onPlayTris={(ids) => void handlePlayTris(ids)}
-            deckRemaining={game.deck.length}
-            discardCount={game.discardPile.length}
-            conqueredThisTurn={game.conqueredThisTurn}
-            objectiveTitle={viewerObjective.title}
-            objectiveDescription={viewerObjective.description}
-            objectiveProgress={viewerObjective.progressText}
-            objectiveFulfilled={viewerObjective.fulfilled}
-            objectiveFallback24={viewerObjective.isFallback24}
-            isRevealed={deskRevealed}
-            onToggleReveal={() => {
-              tabletopSound.playCardFlip();
-              setDeskRevealed((prev) => !prev);
-            }}
-            onClaimObjectiveVictory={() => void handleClaimObjectiveVictory()}
-            hasWinner={Boolean(game.winnerPlayerId)}
-          />
+              {/* Mobile Inline Attack Launcher when Source + Target are selected */}
+              {isMyTurn &&
+                game.setupStage === 'GIOCO' &&
+                game.phase === 'ATTACCO' &&
+                !game.pendingConquest &&
+                selectedSourceDef &&
+                selectedTargetDef && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-red-950/60 border border-red-500/60 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-stone-100">
+                        {selectedSourceDef.shortName} ({selectedSourceArmies}) →{' '}
+                        <span className="text-red-300">
+                          {selectedTargetDef.shortName} ({selectedTargetArmies})
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3].map((d) => {
+                          const maxAtk = Math.max(1, Math.min(3, selectedSourceArmies - 1));
+                          const disabled = d > maxAtk || isRollingDice;
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => setChosenAttackDice(d)}
+                              className={`px-2 py-1 rounded font-mono-num text-[11px] font-bold cursor-pointer disabled:opacity-30 ${
+                                chosenAttackDice === d
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-stone-900 text-stone-300'
+                              }`}
+                            >
+                              {d}d
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSourceId(null);
+                          setSelectedTargetId(null);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-stone-800 text-stone-300 text-xs cursor-pointer"
+                      >
+                        Annulla
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRollingDice}
+                        onClick={handleRollAttack}
+                        className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-red-700 to-amber-600 text-white font-bold text-xs cursor-pointer"
+                      >
+                        {isRollingDice ? 'Lancio...' : 'Lancia Dadi'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-          {/* 3. Diario di Campagna */}
-          <div className="rounded-xl bg-[#161c18] border border-stone-800 p-4 space-y-2.5">
-            <div className="flex items-center justify-between pb-2 border-b border-stone-800">
-              <h3 className="text-sm font-display font-bold text-stone-200">
-                Cronaca della Campagna
-              </h3>
-              <span className="text-[11px] font-mono-num text-stone-500">
-                Ultimi eventi
-              </span>
+              {/* Mobile Inline Post-Conquest Advance Bar */}
+              {isMyTurn && game.pendingConquest && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-amber-950/75 border border-amber-500/70 text-xs">
+                  <span className="text-amber-200 font-semibold">
+                    Avanza in {TERRITORY_MAP[game.pendingConquest.toId]?.shortName}:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFullscreenConquestCount((c) =>
+                          Math.max(game.pendingConquest!.minArmies, c - 1)
+                        )
+                      }
+                      className="w-8 h-8 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                    >
+                      -1
+                    </button>
+                    <span className="font-mono-num font-bold text-amber-300 px-1.5">
+                      {fullscreenConquestCount} arm.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFullscreenConquestCount((c) =>
+                          Math.min(game.pendingConquest!.maxArmies, c + 1)
+                        )
+                      }
+                      className="w-8 h-8 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmConquestMove(fullscreenConquestCount)}
+                      className="px-3.5 py-1.5 rounded-lg brass-plaque text-xs font-bold cursor-pointer"
+                    >
+                      Conferma
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Last Combat Mini-Banner on Mobile */}
+              {game.lastCombat && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#14100d] border border-stone-800 text-[11px] text-stone-300">
+                  <div className="truncate">
+                    <span className="text-amber-300 font-semibold">
+                      {game.lastCombat.fromTerritoryName} → {game.lastCombat.toTerritoryName}:
+                    </span>{' '}
+                    <span className="font-mono-num">
+                      [{game.lastCombat.attackDice.join(',')}] vs [{game.lastCombat.defenseDice.join(',')}]
+                    </span>{' '}
+                    <span>
+                      ({game.lastCombat.conquered
+                        ? 'CONQUISTATO!'
+                        : `-${game.lastCombat.attackerLosses} Att, -${game.lastCombat.defenderLosses} Dif`})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDicePopupOpen(true)}
+                    className="text-amber-300 font-semibold underline shrink-0 cursor-pointer"
+                  >
+                    Dadi 3D
+                  </button>
+                </div>
+              )}
             </div>
-            <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1 text-xs text-stone-300">
+        </div>
+
+        {/* SECTION B (Right col on xl; App Popup Buttons Dock on mobile!): Dice Tray + Private Desk + Log */}
+        <div className="xl:col-span-4 xl:col-start-9 xl:row-start-1 xl:row-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 sm:gap-3.5 xl:space-y-4">
+          {/* 1. Vassoio Lancio Dadi 3 vs 3 (Popup on mobile, inline on xl) */}
+          <MobileCollapsible
+            title="Vassoio Dadi 3 vs 3"
+            summary={
+              game.pendingConquest
+                ? `Avanzata in ${TERRITORY_MAP[game.pendingConquest.toId]?.shortName}`
+                : selectedSourceDef && selectedTargetDef
+                ? `${selectedSourceDef.shortName} vs ${selectedTargetDef.shortName}`
+                : game.lastCombat
+                ? `Ultimo: [${game.lastCombat.attackDice.join('-')}] vs [${game.lastCombat.defenseDice.join('-')}]`
+                : '3 Dadi Rossi vs 3 Dadi Blu'
+            }
+            icon={<Dices className="w-4 h-4 text-red-400" />}
+            triggerLabel="Dadi"
+            open={mobileDicePopupOpen}
+            onOpenChange={setMobileDicePopupOpen}
+            alwaysOpenOn="xl"
+            bareDesktop
+            className="rounded-xl bg-[#161c18] border border-stone-800"
+          >
+            <RisikoDiceTray
+              canAttackNow={
+                isMyTurn &&
+                game.setupStage === 'GIOCO' &&
+                game.phase === 'ATTACCO' &&
+                !game.winnerPlayerId
+              }
+              sourceName={selectedSourceDef?.name || null}
+              targetName={selectedTargetDef?.name || null}
+              sourceArmies={selectedSourceArmies}
+              targetArmies={selectedTargetArmies}
+              chosenAttackDice={chosenAttackDice}
+              onChangeAttackDice={setChosenAttackDice}
+              isRolling={isRollingDice}
+              onRollAttack={handleRollAttack}
+              onCancelSelection={() => {
+                setSelectedSourceId(null);
+                setSelectedTargetId(null);
+              }}
+              lastCombat={game.lastCombat}
+              combatSeq={game.combatSeq}
+              pendingConquest={pendingConquestInfo}
+              isMyTurn={isMyTurn}
+              onConfirmConquestMove={(qty) => void handleConfirmConquestMove(qty)}
+            />
+          </MobileCollapsible>
+
+          {/* 2. Mano Privata Carte Territorio & Carta Obiettivo Segreto (Popup on mobile, inline on xl) */}
+          <MobileCollapsible
+            title={`Carte & Obiettivo (${viewerHand.length})`}
+            summary={
+              viewerObjective.fulfilled
+                ? 'Obiettivo Completato! Tocca per vincere'
+                : mustTradeTris
+                ? '5+ Carte: Scambio Tris Obbligatorio!'
+                : `${viewerHand.length} carte territorio · ${viewerObjective.progressText || 'Obiettivo Segreto'}`
+            }
+            icon={<Layers className="w-4 h-4 text-amber-400" />}
+            triggerLabel={mustTradeTris ? 'Tris!' : 'Carte'}
+            open={mobileDeskPopupOpen}
+            onOpenChange={setMobileDeskPopupOpen}
+            alwaysOpenOn="xl"
+            bareDesktop
+            className={`rounded-xl bg-[#161c18] border ${
+              viewerObjective.fulfilled
+                ? 'border-emerald-400 ring-1 ring-emerald-400/60'
+                : mustTradeTris
+                ? 'border-amber-400 ring-1 ring-amber-400/60'
+                : 'border-stone-800'
+            }`}
+          >
+            <RisikoPrivateDesk
+              viewerPlayer={viewerPlayer}
+              isOnline={isOnline}
+              isMyTurn={isMyTurn && viewerPlayer?.id === currentPlayer.id}
+              canTradeTrisNow={canTradeTrisNow}
+              mustTradeTris={mustTradeTris && viewerPlayer?.id === currentPlayer.id}
+              handCardIds={viewerHand}
+              ownedTerritoryIds={viewerOwnedSet}
+              selectedCardIds={selectedCardIds}
+              onToggleSelectCard={(cardId) => {
+                setSelectedCardIds((prev) =>
+                  prev.includes(cardId)
+                    ? prev.filter((id) => id !== cardId)
+                    : prev.length < 3
+                    ? [...prev, cardId]
+                    : [...prev.slice(1), cardId]
+                );
+              }}
+              onSelectCardSet={(ids) => setSelectedCardIds(ids)}
+              onPlayTris={(ids) => void handlePlayTris(ids)}
+              deckRemaining={game.deck.length}
+              discardCount={game.discardPile.length}
+              conqueredThisTurn={game.conqueredThisTurn}
+              objectiveTitle={viewerObjective.title}
+              objectiveDescription={viewerObjective.description}
+              objectiveProgress={viewerObjective.progressText}
+              objectiveFulfilled={viewerObjective.fulfilled}
+              objectiveFallback24={viewerObjective.isFallback24}
+              isRevealed={deskRevealed}
+              onToggleReveal={() => {
+                tabletopSound.playCardFlip();
+                setDeskRevealed((prev) => !prev);
+              }}
+              onClaimObjectiveVictory={() => void handleClaimObjectiveVictory()}
+              hasWinner={Boolean(game.winnerPlayerId)}
+            />
+          </MobileCollapsible>
+
+          {/* 3. Diario di Campagna (Popup on mobile, always open on xl) */}
+          <MobileCollapsible
+            title="Cronaca della Campagna"
+            summary={game.battleLog[0] || 'Nessun evento registrato'}
+            icon={<ScrollText className="w-4 h-4 text-amber-400" />}
+            triggerLabel="Log"
+            defaultOpen={false}
+            alwaysOpenOn="xl"
+            className="rounded-xl bg-[#161c18] border border-stone-800 sm:col-span-2 xl:col-span-1"
+            bodyClassName="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-2 border-t border-stone-800"
+          >
+            <ul className="space-y-1.5 max-h-60 overflow-y-auto pr-1 text-xs text-stone-300">
               {game.battleLog.map((entry, idx) => (
                 <li
                   key={idx}
@@ -1827,8 +2331,99 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                 </li>
               ))}
             </ul>
-          </div>
+          </MobileCollapsible>
         </div>
+
+        {/* SECTION C: Commanders Table Roster (Popup on mobile, always open on xl) */}
+        <MobileCollapsible
+          title={`Comandanti (${activePlayers.length})`}
+          summary={
+            currentBreakdown && game.setupStage === 'GIOCO'
+              ? `Turno: ${currentPlayer.name} (+${currentBreakdown.territoryBonus} terr.)`
+              : `Turno: ${currentPlayer.name}`
+          }
+          icon={<Users className="w-4 h-4 text-amber-400" />}
+          triggerLabel="Stato"
+          rightSlot={
+            currentBreakdown && game.setupStage === 'GIOCO' ? (
+              <span className="hidden xl:inline text-xs text-stone-400 font-mono-num">
+                Rinforzo {currentPlayer.name}: +{currentBreakdown.territoryBonus} terr.
+                {currentBreakdown.continentBonuses.length > 0 &&
+                  ` + ${currentBreakdown.continentBonuses
+                    .map((b) => `${b.continent.name} +${b.bonus}`)
+                    .join(', ')}`}
+              </span>
+            ) : undefined
+          }
+          defaultOpen={false}
+          alwaysOpenOn="xl"
+          className="xl:col-span-8 xl:col-start-1 xl:row-start-2 rounded-xl bg-[#161c18] border border-stone-800"
+          bodyClassName="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-2.5 border-t border-stone-800"
+        >
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5">
+            {activePlayers.map((p, idx) => {
+              const owned = getOwnedTerritories(p.id, game.territories);
+              const totalArmies = owned.reduce(
+                (sum, id) => sum + (game.territories[id]?.armies ?? 0),
+                0
+              );
+              const conts = getControlledContinents(p.id, game.territories);
+              const cardsCount = (game.handsByPlayer[p.id] || []).length;
+              const isTurn = idx === game.currentTurnIdx % activePlayers.length;
+              const isEliminated = owned.length === 0;
+              const token = ARMY_COLOR_TOKENS[p.color];
+
+              return (
+                <div
+                  key={p.id}
+                  className={`rounded-lg p-2.5 sm:p-3 border transition-colors ${
+                    isTurn
+                      ? 'bg-amber-950/25 border-amber-500/60'
+                      : isEliminated
+                      ? 'bg-[#111512] border-stone-800/60 opacity-50'
+                      : 'bg-[#121714] border-stone-800/90'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                      <span className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full shrink-0 ${token.dot}`} />
+                      <span className="text-xs sm:text-sm font-semibold text-stone-100 truncate">
+                        {p.name}
+                        {p.id === currentUid ? ' (Tu)' : ''}
+                      </span>
+                    </div>
+                    <span className="text-[10px] sm:text-[11px] font-mono-num text-stone-400 shrink-0">
+                      {isEliminated
+                        ? 'Elim.'
+                        : isTurn
+                        ? 'Turno'
+                        : game.setupStage === 'PIAZZAMENTO'
+                        ? `Ris. ${game.initialArmiesLeft[p.id] ?? 0}`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 text-[11px] sm:text-xs text-stone-300 font-mono-num">
+                    <span>{owned.length} terr.</span>
+                    <span className="text-stone-600" aria-hidden="true">·</span>
+                    <span>{totalArmies} arm.</span>
+                    <span className="text-stone-600" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300/90">
+                      <Layers className="w-3 h-3" />
+                      {cardsCount}
+                    </span>
+                  </div>
+
+                  {conts.length > 0 && (
+                    <div className="mt-1 text-[10px] sm:text-[11px] text-emerald-300 truncate">
+                      {conts.map((c) => `${CONTINENTS[c].name} +${CONTINENTS[c].bonus}`).join(', ')}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </MobileCollapsible>
       </div>
 
       {/* Victory Celebration Overlay with Confetti & Revealed Official Secret Objective */}

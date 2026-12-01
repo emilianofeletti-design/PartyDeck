@@ -75,18 +75,22 @@ export function computeDeterministicRisicoReinforcement(
     const ownArmies = territories[def.id]?.armies ?? 1;
     let enemyNeighborArmies = 0;
     let enemyNeighborCount = 0;
+    let weakestEnemyNeighbor = 999;
 
     for (const nId of def.neighbors) {
       const nState = territories[nId];
       if (nState && nState.ownerId !== playerId) {
         enemyNeighborArmies += nState.armies;
         enemyNeighborCount += 1;
+        if (nState.armies < weakestEnemyNeighbor) {
+          weakestEnemyNeighbor = nState.armies;
+        }
       }
     }
 
     // Se è un territorio interno senza nemici confinanti, penalizza lo schieramento
     if (enemyNeighborCount === 0) {
-      const interiorScore = -1000 - ownArmies;
+      const interiorScore = -1000 - ownArmies * 4;
       if (interiorScore > bestScore) {
         bestScore = interiorScore;
         bestId = def.id;
@@ -99,9 +103,21 @@ export function computeDeterministicRisicoReinforcement(
     const ownedInContinent = continentTerrs.filter(
       (d) => territories[d.id]?.ownerId === playerId
     ).length;
-    const continentRatioBonus = Math.round((ownedInContinent / continentTerrs.length) * 15);
+    const continentRatioBonus = Math.round((ownedInContinent / continentTerrs.length) * 18);
 
-    const score = enemyNeighborArmies * 3 + enemyNeighborCount * 4 + continentRatioBonus - ownArmies;
+    // Evita accumuli eccessivi su un singolo territorio quando è già molto più forte dei vicini
+    const overkillPenalty =
+      ownArmies > enemyNeighborArmies + 4 ? (ownArmies - enemyNeighborArmies) * 5 : 0;
+    const breakthroughBonus = ownArmies <= weakestEnemyNeighbor + 2 ? 10 : 0;
+
+    const score =
+      enemyNeighborArmies * 3 +
+      enemyNeighborCount * 5 +
+      continentRatioBonus +
+      breakthroughBonus -
+      ownArmies * 2 -
+      overkillPenalty;
+
     if (score > bestScore) {
       bestScore = score;
       bestId = def.id;
@@ -113,8 +129,8 @@ export function computeDeterministicRisicoReinforcement(
 
 /**
  * Seleziona l'attacco con il miglior differenziale matematico:
- * Δ = (ArmateAttaccante - ArmateDifensore) * 10 + BonusCompletamentoContinente
- * Richiede almeno (ArmateAttaccante >= ArmateDifensore + 1) e ArmateAttaccante >= 3.
+ * Consente attacchi da qualsiasi territorio con >= 2 armate quando ha vantaggio (delta >= 1)
+ * oppure parità con almeno 4 armate (3 dadi d'attacco).
  */
 export function computeDeterministicRisicoAttack(
   playerId: string,
@@ -127,18 +143,21 @@ export function computeDeterministicRisicoAttack(
 
   for (const srcDef of definitions) {
     const srcState = territories[srcDef.id];
-    if (!srcState || srcState.ownerId !== playerId || srcState.armies < 3) continue;
+    if (!srcState || srcState.ownerId !== playerId || srcState.armies < 2) continue;
 
     for (const nId of srcDef.neighbors) {
       const trgState = territories[nId];
       if (!trgState || trgState.ownerId === playerId) continue;
 
       const delta = srcState.armies - trgState.armies;
-      if (delta < 1) continue;
+      // Attacca se ha almeno +1 armata di vantaggio, oppure se è in parità ma lancia con 3 dadi (>= 4 armate)
+      const canEngage = delta >= 1 || (delta === 0 && srcState.armies >= 4);
+      if (!canEngage) continue;
 
       const trgDef = definitions.find((d) => d.id === nId);
-      const sameContinentBonus = trgDef?.continent === srcDef.continent ? 6 : 0;
-      const score = delta * 10 + sameContinentBonus - trgState.armies;
+      const sameContinentBonus = trgDef?.continent === srcDef.continent ? 8 : 0;
+      const oneDefenderBonus = trgState.armies === 1 ? 7 : 0;
+      const score = delta * 10 + sameContinentBonus + oneDefenderBonus - trgState.armies;
 
       if (score > bestScore) {
         bestScore = score;

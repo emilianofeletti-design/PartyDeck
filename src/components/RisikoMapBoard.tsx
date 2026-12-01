@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Compass } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Minimize2, Compass, RotateCcw } from 'lucide-react';
 import { PlayerColor, TablePlayer } from '../types/game';
 import {
   CONTINENTS,
@@ -94,6 +94,7 @@ interface RisikoMapBoardProps {
   highlightContinent?: ContinentId | null;
   lastBattleIds?: { fromId: string; toId: string } | null;
   onTerritoryClick: (tDef: TerritoryDef) => void;
+  actionOverlaySlot?: React.ReactNode;
 }
 
 const ZOOM_STEPS = [1, 1.35, 1.75];
@@ -118,10 +119,12 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
   eligibleSources,
   lastBattleIds,
   onTerritoryClick,
+  actionOverlaySlot,
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [zoomIdx, setZoomIdx] = useState<number>(0);
   const [focusedContinent, setFocusedContinent] = useState<ContinentId | null>(null);
+  const [isExpanded, setIsExpanded] = useState<boolean>(false);
 
   const zoomLevel = ZOOM_STEPS[zoomIdx] ?? 1;
 
@@ -156,11 +159,17 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
   }, [selectedSourceId, hoveredId, validTargets]);
 
   return (
-    <div className="space-y-2.5">
-      {/* Map Controls Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-stone-400 font-medium mr-0.5">Continenti:</span>
+    <div
+      className={
+        isExpanded
+          ? 'fixed inset-0 z-50 bg-[#120e0a]/98 p-2.5 sm:p-4 flex flex-col gap-2.5 overflow-hidden'
+          : 'space-y-2'
+      }
+    >
+      {/* Map Controls Strip: 1-row horizontal scroll on mobile + Fullscreen Expand toggle */}
+      <div className="flex items-center justify-between gap-2 px-0.5 shrink-0">
+        <div className="flex items-center gap-1.5 text-[11px] overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
+          <span className="hidden sm:inline text-stone-400 font-medium mr-0.5 shrink-0">Continenti:</span>
           {CONTINENT_ORDER.map((cId) => {
             const c = CONTINENTS[cId];
             const active = focusedContinent === cId;
@@ -169,7 +178,7 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                 key={cId}
                 type="button"
                 onClick={() => setFocusedContinent(active ? null : cId)}
-                className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1.5 sm:py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-amber-500 text-stone-950 border-amber-300 font-semibold'
                     : 'bg-[#1a1510] border-stone-700/80 text-stone-300 hover:border-amber-500/60'
@@ -181,24 +190,24 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
           })}
         </div>
 
-        <div className="flex items-center gap-1 bg-[#14100d] border border-stone-800 rounded-lg p-0.5">
+        <div className="flex items-center gap-0.5 bg-[#14100d] border border-stone-800 rounded-lg p-0.5 shrink-0">
           <button
             type="button"
             onClick={() => setZoomIdx((i) => Math.max(0, i - 1))}
             disabled={zoomIdx <= 0}
-            className="p-1.5 rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
+            className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
             aria-label="Riduci zoom mappa"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
-          <span className="px-1.5 text-[11px] font-mono-num text-stone-300">
+          <span className="px-1 text-[11px] font-mono-num text-stone-300">
             {Math.round(zoomLevel * 100)}%
           </span>
           <button
             type="button"
             onClick={() => setZoomIdx((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
             disabled={zoomIdx >= ZOOM_STEPS.length - 1}
-            className="p-1.5 rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
+            className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
             aria-label="Ingrandisci mappa"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -207,21 +216,49 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
             <button
               type="button"
               onClick={() => setZoomIdx(0)}
-              className="p-1.5 rounded text-stone-400 hover:text-amber-300 cursor-pointer"
-              aria-label="Adatta mappa"
+              className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded text-stone-400 hover:text-amber-300 cursor-pointer"
+              aria-label="Ripristina zoom"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setIsExpanded((v) => !v)}
+            className={`px-2 h-8 sm:h-7 flex items-center justify-center gap-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+              isExpanded
+                ? 'bg-amber-500 text-stone-950'
+                : 'text-amber-300 hover:bg-stone-800'
+            }`}
+            aria-label={isExpanded ? 'Riduci mappa' : 'Espandi mappa a schermo intero'}
+          >
+            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span className="hidden xs:inline">{isExpanded ? 'Chiudi' : 'Espandi'}</span>
+          </button>
         </div>
       </div>
 
+      {/* Live Tactical Controls when Map is Expanded Fullscreen */}
+      {isExpanded && actionOverlaySlot && (
+        <div className="shrink-0">{actionOverlaySlot}</div>
+      )}
+
       {/* Illustrated High-Res Vintage Parchment World Map */}
-      <div className="relative w-full overflow-auto rounded-xl border-2 border-[#72512c] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.85)] bg-[#e8d8b5]">
+      <div
+        className={`relative w-full overflow-auto touch-pan-scroll rounded-xl border-2 border-[#72512c] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.85)] bg-[#e8d8b5] ${
+          isExpanded ? 'flex-1 min-h-0' : 'max-h-[48vh] sm:max-h-none'
+        }`}
+      >
         <div
           style={{
             width: `${Math.round(zoomLevel * 100)}%`,
-            minWidth: zoomIdx === 0 ? '680px' : `${Math.round(zoomLevel * 860)}px`,
+            minWidth: isExpanded
+              ? zoomIdx === 0
+                ? '900px'
+                : `${Math.round(zoomLevel * 1060)}px`
+              : zoomIdx === 0
+              ? '740px'
+              : `${Math.round(zoomLevel * 900)}px`,
           }}
         >
           <svg
@@ -449,18 +486,18 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                     opacity={isDimmedByFilter ? 0.34 : 1}
                   >
                     {/* Generous invisible smartphone tap target */}
-                    <circle cx="0" cy="0" r="24" fill="transparent" />
+                    <circle cx="0" cy="0" r="27" fill="transparent" />
 
                     {/* Eligible territory subtle brass ring during active player's turn */}
                     {isInteractive && isEligible && !isSource && !isTarget && (
                       <circle
                         cx="0"
                         cy="0"
-                        r="17.5"
+                        r="18.5"
                         fill="none"
                         stroke="#f59e0b"
-                        strokeOpacity="0.65"
-                        strokeWidth="1.6"
+                        strokeOpacity="0.72"
+                        strokeWidth="1.8"
                       />
                     )}
 
@@ -469,7 +506,7 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                       <circle
                         cx="0"
                         cy="0"
-                        r="19"
+                        r="20"
                         fill="none"
                         stroke="#92400e"
                         strokeOpacity="0.7"
@@ -483,11 +520,11 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                       <circle
                         cx="0"
                         cy="0"
-                        r={isSource || isTarget ? 21 : 19}
+                        r={isSource || isTarget ? 22 : 20}
                         fill={isTarget ? '#dc2626' : isSource ? '#f59e0b' : '#b91c1c'}
-                        fillOpacity={isSource || isTarget ? '0.2' : '0.1'}
+                        fillOpacity={isSource || isTarget ? '0.22' : '0.12'}
                         stroke={isTarget ? '#dc2626' : isSource ? '#d97706' : '#b91c1c'}
-                        strokeWidth={isSource || isTarget ? '3' : '2'}
+                        strokeWidth={isSource || isTarget ? '3.2' : '2.2'}
                         strokeDasharray={isValidTarget && !isTarget ? '4 2.5' : undefined}
                       />
                     )}
@@ -499,15 +536,15 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                       style={{ transition: 'transform 140ms ease-out' }}
                     >
                       {/* Outer antique brass bezel */}
-                      <circle r="14.5" fill="#442b12" stroke="#f5e3ba" strokeWidth="1.5" />
+                      <circle r="15.5" fill="#442b12" stroke="#f5e3ba" strokeWidth="1.6" />
                       {/* Inner colored army disc */}
-                      <circle r="12.5" fill={tokenStyle.fill} />
+                      <circle r="13.5" fill={tokenStyle.fill} />
                       {/* Specular 3D lighting overlay */}
-                      <circle r="12.5" fill="url(#medallionSheen)" />
+                      <circle r="13.5" fill="url(#medallionSheen)" />
 
                       {/* Miniature vintage tank silhouette */}
                       <path
-                        d="M -5.8 -4.5 L -3.6 -7 L 2 -7 L 3 -5.4 L 7 -5.4 L 7 -4.2 L 3.4 -4.2 L 5.2 -2 L -6.2 -2 Z"
+                        d="M -5.8 -4.8 L -3.6 -7.2 L 2 -7.2 L 3 -5.6 L 7 -5.6 L 7 -4.4 L 3.4 -4.4 L 5.2 -2.2 L -6.2 -2.2 Z"
                         fill={tokenStyle.text}
                         fillOpacity="0.92"
                       />
@@ -515,10 +552,10 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                       {/* Bold tabular army count */}
                       <text
                         x="0"
-                        y="8.8"
+                        y="9.2"
                         textAnchor="middle"
                         fill={tokenStyle.text}
-                        fontSize="11.5"
+                        fontSize="12"
                         fontWeight="800"
                         style={{ fontFamily: 'var(--font-mono)' }}
                       >
@@ -529,14 +566,14 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                     {/* Crisp Sepia Territory Nameplate with Warm Parchment Halo */}
                     <text
                       x={tDef.labelDx ?? 0}
-                      y={(tDef.labelDy ?? 0) + 24.5}
+                      y={(tDef.labelDy ?? 0) + 26}
                       textAnchor="middle"
                       fill="#231407"
                       stroke="#f6ebd2"
-                      strokeWidth="3.6"
+                      strokeWidth="3.8"
                       paintOrder="stroke"
                       strokeLinejoin="round"
-                      fontSize="9.4"
+                      fontSize="9.8"
                       fontWeight="800"
                       letterSpacing="0.1"
                       style={{ fontFamily: 'var(--font-sans)' }}

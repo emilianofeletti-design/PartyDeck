@@ -123,61 +123,63 @@ export const RisikoPrivateDesk: React.FC<RisikoPrivateDeskProps> = ({
   );
 
   return (
-    <div className="rounded-xl bg-[#161c18] border border-stone-800 p-4 space-y-4">
+    <div className="rounded-xl bg-[#161c18] border border-stone-800 p-3 sm:p-4 space-y-3 sm:space-y-4">
       {/* Header + Mazzo Status */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="text-base font-display font-bold text-stone-100">
-              Le Tue Carte Segrete{viewerPlayer ? ` · ${viewerPlayer.name}` : ''}
+      <div className="flex items-center justify-between gap-2 pb-2.5 sm:pb-3 border-b border-stone-800">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+            <h2 className="text-sm sm:text-base font-display font-bold text-stone-100 truncate">
+              Carte Segrete{viewerPlayer ? ` · ${viewerPlayer.name}` : ''}
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-400 mt-1">
-            <span>{isOnline ? 'Visibili solo sul tuo dispositivo' : 'Protette da schermo privacy'}</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-400 mt-0.5">
+            <span className="font-mono-num text-amber-300/90 font-semibold">
+              {handCardIds.length} in mano
+            </span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono-num">Mazzo Territori: {deckRemaining}/44</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num">Scarti: {discardCount}</span>
+            <span className="font-mono-num">Mazzo {deckRemaining}/44</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
+            <span className="hidden sm:inline font-mono-num">Scarti {discardCount}</span>
           </div>
         </div>
 
         <button
           type="button"
           onClick={onToggleReveal}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          <span>{isRevealed ? 'Copri Carte' : 'Scopri le Mie Carte'}</span>
+          <span>{isRevealed ? 'Copri' : 'Scopri'}</span>
         </button>
       </div>
 
       {/* Avviso Obiettivo Completato (visibile solo al titolare!) */}
       {objectiveFulfilled && !hasWinner && (
-        <div className="rounded-xl bg-amber-500/15 border border-amber-400/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-xl bg-amber-500/15 border border-amber-400/70 p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
               <Trophy className="w-4 h-4" />
               <span>OBIETTIVO SEGRETO COMPLETATO!</span>
             </div>
             <p className="text-xs text-stone-200">
-              Hai soddisfatto la tua carta obiettivo. Rivelala sul tavolo per vincere la partita!
+              Rivelalo sul tavolo per vincere subito la partita!
             </p>
           </div>
           <button
             type="button"
             onClick={onClaimObjectiveVictory}
-            className="px-4 py-2 rounded-lg brass-plaque text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg brass-plaque text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
             Rivela Obiettivo e Vinci!
           </button>
         </div>
       )}
 
-      {/* Privacy Curtain when hidden */}
+      {/* Privacy Curtain when hidden: ultra-compact bar on mobile, full deck visual on sm+ */}
       {!isRevealed ? (
-        <div className="rounded-xl bg-[#111512] border border-stone-800/90 p-5 text-center space-y-3">
-          <div className="flex items-center justify-center gap-4">
+        <div className="rounded-xl bg-[#111512] border border-stone-800/90 p-3 sm:p-5 text-center space-y-2.5 sm:space-y-3">
+          <div className="hidden sm:flex items-center justify-center gap-4">
             <div className="w-14 h-20 rounded-lg bg-[#241b13] border-2 border-[#7c5933] flex flex-col items-center justify-center text-[#d4a349] shadow-md">
               <Layers className="w-5 h-5" />
               <span className="text-[9px] font-bold mt-1">OBIETTIVO</span>
@@ -187,16 +189,16 @@ export const RisikoPrivateDesk: React.FC<RisikoPrivateDeskProps> = ({
               <span className="text-[9px] font-bold">CARTE</span>
             </div>
           </div>
-          <p className="text-xs text-stone-400 max-w-md mx-auto">
-            Carte coperte per evitare sbirciate. Tocca <strong className="text-stone-200">Scopri le Mie Carte</strong> per consultare il tuo Obiettivo Segreto e la tua mano ({handCardIds.length} {handCardIds.length === 1 ? 'carta' : 'carte'}).
+          <p className="text-[11px] sm:text-xs text-stone-400 max-w-md mx-auto">
+            Obiettivo segreto e {handCardIds.length} {handCardIds.length === 1 ? 'carta coperta' : 'carte coperte'} anti-sbirciata.
           </p>
           <button
             type="button"
             onClick={onToggleReveal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg brass-plaque text-xs font-bold cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-lg brass-plaque text-xs font-bold cursor-pointer active:scale-[0.98] transition-transform"
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>Scopri Mano di {viewerPlayer?.name || 'Giocatore'}</span>
+            <span>Scopri Obiettivo e Carte ({handCardIds.length})</span>
           </button>
         </div>
       ) : (
@@ -331,7 +333,7 @@ export const RisikoPrivateDesk: React.FC<RisikoPrivateDeskProps> = ({
                   type="button"
                   disabled={!evaluation.valid}
                   onClick={() => onPlayTris(selectedCardIds)}
-                  className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-stone-950 font-bold text-xs transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 text-stone-950 font-bold text-xs transition-all cursor-pointer"
                 >
                   {evaluation.valid
                     ? `Gioca Tris Selezionato (+${evaluation.totalBonus} armate)`

@@ -26,6 +26,7 @@ interface RisikoDiceTrayProps {
   pendingConquest: PendingConquestInfo | null;
   isMyTurn: boolean;
   onConfirmConquestMove: (armiesToMove: number) => void;
+  onCancelSelection?: () => void;
 }
 
 const PIPS_BY_VALUE: Record<number, [number, number][]> = {
@@ -119,6 +120,7 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
   pendingConquest,
   isMyTurn,
   onConfirmConquestMove,
+  onCancelSelection,
 }) => {
   const [rollingFaces, setRollingFaces] = useState<{ atk: number[]; def: number[] }>({
     atk: [6, 4, 2],
@@ -179,14 +181,44 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
               <span>Armate da avanzare</span>
               <span className="font-mono-num text-base font-bold text-amber-300">{moveCount}</span>
             </div>
-            <input
-              type="range"
-              min={pendingConquest.minArmies}
-              max={pendingConquest.maxArmies}
-              value={moveCount}
-              onChange={(e) => setMoveCount(Number(e.target.value))}
-              className="w-full accent-amber-500 cursor-pointer"
-            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMoveCount(pendingConquest.minArmies)}
+                className="px-2 py-1 rounded bg-stone-900 border border-stone-700 text-[11px] font-mono-num text-stone-300 hover:text-white cursor-pointer"
+              >
+                Min
+              </button>
+              <button
+                type="button"
+                onClick={() => setMoveCount((c) => Math.max(pendingConquest.minArmies, c - 1))}
+                className="w-8 h-8 rounded bg-stone-900 border border-stone-700 text-xs font-mono-num font-bold text-stone-200 hover:text-white cursor-pointer"
+              >
+                -1
+              </button>
+              <input
+                type="range"
+                min={pendingConquest.minArmies}
+                max={pendingConquest.maxArmies}
+                value={moveCount}
+                onChange={(e) => setMoveCount(Number(e.target.value))}
+                className="flex-1 accent-amber-500 cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => setMoveCount((c) => Math.min(pendingConquest.maxArmies, c + 1))}
+                className="w-8 h-8 rounded bg-stone-900 border border-stone-700 text-xs font-mono-num font-bold text-stone-200 hover:text-white cursor-pointer"
+              >
+                +1
+              </button>
+              <button
+                type="button"
+                onClick={() => setMoveCount(pendingConquest.maxArmies)}
+                className="px-2 py-1 rounded bg-stone-900 border border-stone-700 text-[11px] font-mono-num text-stone-300 hover:text-white cursor-pointer"
+              >
+                Max
+              </button>
+            </div>
             <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
               <span>Min ({pendingConquest.minArmies})</span>
               <span>Restano a {pendingConquest.fromName}: {pendingConquest.maxArmies + 1 - moveCount}</span>
@@ -197,7 +229,7 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
           <button
             type="button"
             onClick={() => onConfirmConquestMove(moveCount)}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-xs transition-all cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>Conferma Avanzata ({moveCount} armate)</span>
@@ -209,9 +241,20 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
       {!pendingConquest && sourceName && targetName && canAttackNow ? (
         <div className="rounded-lg bg-[#1d1511] border border-red-900/60 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="font-semibold text-amber-300 truncate">{sourceName}</div>
-            <ArrowRight className="w-3.5 h-3.5 text-red-400 shrink-0" />
-            <div className="font-semibold text-red-300 truncate">{targetName}</div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-semibold text-amber-300 truncate">{sourceName} ({sourceArmies})</span>
+              <ArrowRight className="w-3.5 h-3.5 text-red-400 shrink-0" />
+              <span className="font-semibold text-red-300 truncate">{targetName} ({targetArmies})</span>
+            </div>
+            {onCancelSelection && (
+              <button
+                type="button"
+                onClick={onCancelSelection}
+                className="text-[11px] text-stone-400 hover:text-stone-200 underline shrink-0 cursor-pointer"
+              >
+                Annulla
+              </button>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs text-stone-300">
@@ -226,7 +269,7 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
                   type="button"
                   disabled={n > maxAttackDice || isRolling}
                   onClick={() => onChangeAttackDice(n)}
-                  className={`px-2.5 py-1 rounded text-xs font-mono-num font-bold transition-colors cursor-pointer disabled:opacity-30 ${
+                  className={`min-w-[34px] min-h-[34px] px-2.5 py-1 rounded text-xs font-mono-num font-bold transition-colors cursor-pointer disabled:opacity-30 ${
                     chosenAttackDice === n
                       ? 'bg-red-600 text-white'
                       : 'text-stone-400 hover:text-stone-100'
@@ -252,7 +295,7 @@ export const RisikoDiceTray: React.FC<RisikoDiceTrayProps> = ({
             type="button"
             disabled={isRolling || maxAttackDice < 1}
             onClick={onRollAttack}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-600 disabled:opacity-50 text-white font-bold text-sm transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 min-h-[46px] py-2.5 px-4 rounded-lg bg-red-700 hover:bg-red-600 active:scale-[0.98] disabled:opacity-50 text-white font-bold text-sm transition-all cursor-pointer"
           >
             <Dices className="w-4 h-4" />
             <span>

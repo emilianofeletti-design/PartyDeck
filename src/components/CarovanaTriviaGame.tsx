@@ -15,6 +15,7 @@ import { TablePlayer, PlayerColor } from '../types/game';
 import { tabletopSound } from '../utils/soundEffects';
 import { OnlineRoomDoc } from '../services/roomService';
 import { computeDeterministicTriviaChoice } from '../utils/deterministicEngine';
+import { MobileCollapsible } from './MobileCollapsible';
 
 interface CarovanaTriviaGameProps {
   players: TablePlayer[];
@@ -132,7 +133,7 @@ const TRIVIA_BANK: TriviaQuestion[] = [
 ];
 
 export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
-  players,
+  players: rawPlayers,
   onBackToLobby,
   onRecordWin,
   onlineRoom,
@@ -142,6 +143,22 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
 }) => {
   const isOnline = Boolean(onlineRoom && (onPushGameState || onMutateGameState));
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
+
+  // Regola 1 Telefono = 1 Singolo Giocatore Umano:
+  // In modalità locale solo il proprietario del telefono è umano, tutti gli altri sono Automa CPU.
+  const myPhonePlayerId = useMemo(() => {
+    if (isOnline && currentUid) return currentUid;
+    const firstHuman = rawPlayers.find((p) => !p.isBot);
+    return firstHuman?.id ?? rawPlayers[0]?.id ?? null;
+  }, [isOnline, currentUid, rawPlayers]);
+
+  const players = useMemo<TablePlayer[]>(() => {
+    if (isOnline) return rawPlayers;
+    return rawPlayers.map((p) => ({
+      ...p,
+      isBot: p.id === myPhonePlayerId ? false : true,
+    }));
+  }, [isOnline, rawPlayers, myPhonePlayerId]);
 
   const [positions, setPositions] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
@@ -162,7 +179,9 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
   }, []);
 
   const currentPlayer = players[turnIdx % players.length] || players[0];
-  const isMyTurn = !isOnline || currentPlayer?.id === currentUid || (currentPlayer?.isBot && isHost);
+  // Strictly true ONLY when it is this phone owner's personal turn
+  const isMyTurn = Boolean(currentPlayer && currentPlayer.id === myPhonePlayerId);
+  const canExecuteTurn = Boolean(isMyTurn || (currentPlayer?.isBot && isHost));
 
   const activeQuestion = useMemo(
     () => TRIVIA_BANK.find((q) => q.id === activeQuestionId) || TRIVIA_BANK[0],
@@ -176,8 +195,8 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
   }, []);
 
   const myPlayer = useMemo(
-    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
-    [players, currentUid]
+    () => (myPhonePlayerId ? players.find((p) => p.id === myPhonePlayerId) || null : null),
+    [players, myPhonePlayerId]
   );
 
   const pushState = useCallback(
@@ -267,7 +286,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
 
   const submitAnswer = useCallback(
     (optionIdx: number) => {
-      if (selectedOption !== null || winnerId || !isMyTurn) return;
+      if (selectedOption !== null || winnerId || !canExecuteTurn) return;
       const isCorrect = optionIdx === activeQuestion.correctIndex;
       const stepGain = isCorrect ? 2 : 0;
       const nextPos = {
@@ -312,7 +331,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     [
       selectedOption,
       winnerId,
-      isMyTurn,
+      canExecuteTurn,
       activeQuestion,
       positions,
       currentPlayer,
@@ -383,42 +402,43 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
   const winnerPlayer = players.find((p) => p.id === winnerId);
 
   return (
-    <div className="max-w-[1260px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-[1260px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-6">
       {/* Top Game HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-4">
+      <div className="flex items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             onClick={onBackToLobby}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="Torna al Salotto"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Torna al Salotto</span>
+            <span className="hidden sm:inline">Torna al Salotto</span>
           </button>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <span className="brass-plaque px-2.5 py-0.5 rounded text-[11px] font-mono-num font-bold tracking-wider uppercase">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="hidden md:inline-block brass-plaque px-2.5 py-0.5 rounded text-[11px] font-mono-num font-bold tracking-wider uppercase shrink-0">
                 Pista delle Dune
               </span>
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
-                Carovana Trivia · Corsa all&apos;Oasi
+              <h1 className="text-base sm:text-2xl font-display font-bold text-stone-100 truncate">
+                Carovana Trivia
               </h1>
               {isOnline && (
-                <span className="inline-flex items-center gap-1 text-xs font-mono-num text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" />
-                  Live {onlineRoom?.roomId}
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-mono-num text-emerald-400 shrink-0">
+                  <Wifi className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span className="hidden sm:inline">Live </span>{onlineRoom?.roomId}
                 </span>
               )}
             </div>
-            <p className="text-xs text-stone-400 mt-0.5">
+            <p className="hidden sm:block text-xs text-stone-400 mt-0.5">
               5 Materie · Clessidra in Ottone 20s · Pista Illustrata del Deserto fino alla Tappa {FINISH_STEP} (Oasi d&apos;Oro)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva suoni' : 'Disattiva suoni'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -427,61 +447,67 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
           {isHost && (
             <button
               onClick={initMatch}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              aria-label="Nuova Spedizione"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Nuova Spedizione</span>
+              <span className="hidden sm:inline">Nuova Spedizione</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Per-Phone Personal Identity & Turn Status Bar in Online Mode */}
-      {isOnline && myPlayer && (
+      {/* Per-Phone Personal Identity & Turn Status Bar (1 Giocatore per Telefono) */}
+      {myPlayer && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border text-xs ${
             isMyTurn && !winnerId
               ? 'bg-emerald-950/45 border-emerald-500/70 text-emerald-100'
               : 'bg-[#161c18] border-stone-800 text-stone-300'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-stone-400">Questo Telefono:</span>
             <span className={`px-2 py-0.5 rounded font-semibold ${PAWN_BADGE[myPlayer.color]}`}>
               {myPlayer.name}
             </span>
-            <span className="text-stone-300">Il tuo telefono</span>
-            <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="font-mono-num text-amber-300 font-semibold">
               Tappa {positions[myPlayer.id] || 0}/{FINISH_STEP}
             </span>
           </div>
-          <div className="font-mono-num font-bold text-xs">
+          <div className="font-mono-num font-bold text-[11px] sm:text-xs">
             {winnerPlayer
               ? `Vince ${winnerPlayer.name}`
               : isMyTurn
-              ? 'È IL TUO TURNO · RISPONDI DAL TUO TELEFONO'
-              : `In attesa di ${currentPlayer?.name}...`}
+              ? 'È IL TUO TURNO · RISPONDI'
+              : `Turno di ${currentPlayer?.name}${currentPlayer?.isBot ? ' (CPU)' : ''}`}
           </div>
         </div>
       )}
 
-      {/* Illustrated Desert Caravan Track Panorama (Dunes, Trail Milestones 0..12, Camel Miniatures & Golden Oasis) */}
-      <div className="rounded-xl wood-walnut-frame p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-display font-semibold text-stone-100">
-            <Compass className="w-4 h-4 text-amber-400" />
-            <span>Sentiero delle Dune verso l&apos;Oasi d&apos;Oro ({FINISH_STEP} Tappe)</span>
-          </div>
-          <span className="brass-plaque px-2.5 py-0.5 rounded text-xs font-mono-num font-bold">
-            Risposta Esatta = +2 Tappe
+      {/* Illustrated Desert Caravan Track Panorama (Expandable on mobile so Question & Answers sit above the fold) */}
+      <MobileCollapsible
+        title={`Sentiero verso l'Oasi (${FINISH_STEP} Tappe)`}
+        summary={players
+          .map((p) => `${p.name.slice(0, 8)} ${positions[p.id] || 0}/${FINISH_STEP}`)
+          .join(' · ')}
+        icon={<Compass className="w-4 h-4 text-amber-400" />}
+        rightSlot={
+          <span className="brass-plaque px-2 sm:px-2.5 py-0.5 rounded text-[10px] sm:text-xs font-mono-num font-bold shrink-0">
+            Esatta = +2
           </span>
-        </div>
+        }
+        defaultOpen={false}
+        alwaysOpenOn="lg"
+        className="rounded-xl wood-walnut-frame"
+        bodyClassName="px-3 pb-3 sm:px-5 sm:pb-5 space-y-3 sm:space-y-4"
+      >
 
         {/* SVG Illustrated Desert Dunes & Caravan Board */}
-        <div className="w-full overflow-x-auto rounded-lg border border-amber-500/30 shadow-inner">
+        <div className="w-full overflow-x-auto touch-pan-scroll rounded-lg border border-amber-500/30 shadow-inner">
           <svg
             viewBox="0 0 960 220"
-            className="w-full h-auto min-w-[660px] select-none"
+            className="w-full h-auto min-w-[520px] sm:min-w-[660px] select-none"
             role="img"
             aria-label="Pista Illustrata del Deserto con Carovane e Oasi d'Oro"
           >
@@ -632,7 +658,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
         </div>
 
         {/* Compact Progress Bars per Player */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 pt-0.5">
           {players.map((p, idx) => {
             const step = positions[p.id] || 0;
             const active = idx === turnIdx % players.length;
@@ -640,45 +666,45 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
             return (
               <div
                 key={p.id}
-                className={`p-2.5 rounded-lg border text-xs flex items-center justify-between ${
+                className={`p-2 sm:p-2.5 rounded-lg border text-xs flex items-center justify-between gap-1.5 ${
                   active && !winnerId
                     ? 'bg-baize-felt border-amber-400/80'
                     : 'bg-[#14100d]/85 border-stone-800'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={`px-2 py-0.5 rounded font-semibold truncate ${PAWN_BADGE[p.color]}`}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={`px-1.5 sm:px-2 py-0.5 rounded font-semibold truncate text-[11px] sm:text-xs ${PAWN_BADGE[p.color]}`}>
                     {p.name}
                   </span>
                 </div>
-                <span className="font-mono-num font-bold text-amber-300 shrink-0">
-                  Tappa {step}/{FINISH_STEP}
+                <span className="font-mono-num font-bold text-amber-300 shrink-0 text-[11px] sm:text-xs">
+                  {step}/{FINISH_STEP}
                 </span>
               </div>
             );
           })}
         </div>
-      </div>
+      </MobileCollapsible>
 
       {/* Active Question Parchment Card */}
-      <div className="rounded-2xl wood-walnut-frame p-6 sm:p-8 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <div className="rounded-2xl wood-walnut-frame p-4 sm:p-8 space-y-4 sm:space-y-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
             <span
-              className={`px-3 py-1 rounded-md border text-xs font-semibold ${
+              className={`px-2.5 sm:px-3 py-1 rounded-md border text-[11px] sm:text-xs font-semibold shrink-0 ${
                 CATEGORY_COLORS[activeQuestion.category]
               }`}
             >
               {activeQuestion.category}
             </span>
-            <span className="text-xs text-stone-300">
-              In Carovana: <strong className="text-amber-300">{currentPlayer?.name}</strong>
-              {currentPlayer?.isBot ? ' (Automa CPU)' : ''}
+            <span className="text-xs text-stone-300 truncate">
+              <strong className="text-amber-300">{currentPlayer?.name}</strong>
+              {currentPlayer?.isBot ? ' (CPU)' : ''}
             </span>
           </div>
 
           <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-base font-mono-num font-bold ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg border text-sm sm:text-base font-mono-num font-bold shrink-0 ${
               timeLeft <= 6
                 ? 'bg-red-950/60 border-red-500 text-red-300 animate-pulse'
                 : 'bg-[#14100d] border-amber-500/40 text-amber-300'
@@ -689,16 +715,16 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
           </div>
         </div>
 
-        <div className="p-5 rounded-xl parchment-surface">
+        <div className="p-3.5 sm:p-5 rounded-xl parchment-surface">
           <h2
-            className="text-xl sm:text-2xl font-display font-bold text-stone-100 leading-snug"
+            className="text-lg sm:text-2xl font-display font-bold text-stone-100 leading-snug"
             style={{ textWrap: 'balance' }}
           >
             {activeQuestion.question}
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
           {activeQuestion.options.map((opt, idx) => {
             const isChosen = selectedOption === idx;
             const isCorrect = idx === activeQuestion.correctIndex;
@@ -721,7 +747,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
                 type="button"
                 disabled={selectedOption !== null || !isMyTurn || Boolean(winnerId)}
                 onClick={() => submitAnswer(idx)}
-                className={`p-4 rounded-xl border text-left text-sm font-medium flex items-center justify-between gap-3 transition-all cursor-pointer disabled:cursor-default ${btnClass}`}
+                className={`min-h-[52px] p-3.5 sm:p-4 rounded-xl border text-left text-sm font-medium flex items-center justify-between gap-3 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-default ${btnClass}`}
               >
                 <span>
                   <span className="font-mono-num font-bold text-amber-400 mr-2">
@@ -747,12 +773,12 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
         )}
 
         {feedback && !winnerId && (
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-stone-800">
-            <p className="text-sm text-amber-200 font-medium">{feedback}</p>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 pt-3 sm:pt-4 border-t border-stone-800">
+            <p className="text-xs sm:text-sm text-amber-200 font-medium">{feedback}</p>
             {(isMyTurn || isHost) && !currentPlayer?.isBot && (
               <button
                 onClick={advanceTurn}
-                className="px-5 py-2.5 rounded-lg brass-plaque font-bold text-xs transition-all cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-lg brass-plaque font-bold text-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 Prossima Domanda &rarr;
               </button>

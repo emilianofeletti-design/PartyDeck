@@ -23,11 +23,13 @@ import {
   LayoutGrid,
   Users,
   Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { TablePlayer } from '../types/game';
 import { SMORFIA_NAPOLETANA } from '../data/smorfiaNapoletana';
 import { tabletopSound } from '../utils/soundEffects';
 import { OnlineRoomDoc } from '../services/roomService';
+import { MobileCollapsible } from './MobileCollapsible';
 
 interface TombolaGameProps {
   players: TablePlayer[];
@@ -871,7 +873,7 @@ const CartellaMarkerOverlay: React.FC<{ num: number; style: MarkerStyle }> = ({ 
 };
 
 export const TombolaGame: React.FC<TombolaGameProps> = ({
-  players,
+  players: rawPlayers,
   onBackToLobby,
   onRecordWin,
   onlineRoom,
@@ -882,25 +884,23 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   const isOnline = Boolean(onlineRoom && (onMutateGameState || onPushGameState));
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
 
-  const humanPlayers = useMemo(() => players.filter((p) => !p.isBot), [players]);
+  // Regola 1 Telefono = 1 Singolo Giocatore Umano:
+  // In modalità locale solo il proprietario del telefono è umano, tutti gli altri sono Automa CPU.
+  const myPhonePlayerId = useMemo(() => {
+    if (isOnline && currentUid) return currentUid;
+    const firstHuman = rawPlayers.find((p) => !p.isBot);
+    return firstHuman?.id || rawPlayers[0]?.id || 'p1';
+  }, [isOnline, currentUid, rawPlayers]);
 
-  // Identità del giocatore che sta guardando lo schermo (strettamente isolato online, selezionabile in locale)
-  const [localViewerId, setLocalViewerId] = useState<string>(() => {
-    const firstHuman = players.find((p) => !p.isBot);
-    return firstHuman?.id || players[0]?.id || 'p1';
-  });
+  const players = useMemo<TablePlayer[]>(() => {
+    if (isOnline) return rawPlayers;
+    return rawPlayers.map((p) => ({
+      ...p,
+      isBot: p.id === myPhonePlayerId ? false : true,
+    }));
+  }, [isOnline, rawPlayers, myPhonePlayerId]);
 
-  useEffect(() => {
-    if (!isOnline) {
-      const exists = players.some((p) => p.id === localViewerId);
-      if (!exists && players.length > 0) {
-        const firstHuman = players.find((p) => !p.isBot);
-        setLocalViewerId(firstHuman?.id || players[0].id);
-      }
-    }
-  }, [isOnline, players, localViewerId]);
-
-  const viewerId = isOnline && currentUid ? currentUid : localViewerId;
+  const viewerId = myPhonePlayerId;
   const viewerPlayer = useMemo(
     () => players.find((p) => p.id === viewerId) || players[0],
     [players, viewerId]
@@ -944,6 +944,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   const [showSmorfiaBook, setShowSmorfiaBook] = useState<boolean>(false);
   const [showDrawnHistoryModal, setShowDrawnHistoryModal] = useState<boolean>(false);
   const [smorfiaSearch, setSmorfiaSearch] = useState<string>('');
+  const [smorfiaExpanded, setSmorfiaExpanded] = useState<boolean>(false);
   const [localErrorNotice, setLocalErrorNotice] = useState<string>('');
 
   // Animazione numero estratto (Panariello shake -> roulette numeri -> cippariello 3D pop-out)
@@ -1848,6 +1849,10 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   const activeSmorfia =
     !isDrawingAnim && displayedSmorfiaNum ? SMORFIA_NAPOLETANA[displayedSmorfiaNum] : null;
 
+  useEffect(() => {
+    setSmorfiaExpanded(false);
+  }, [displayedSmorfiaNum]);
+
   const filteredSmorfiaList = useMemo(() => {
     const q = smorfiaSearch.trim().toLowerCase();
     const all = Object.values(SMORFIA_NAPOLETANA);
@@ -1883,68 +1888,82 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     isViewerTabelloneOwner || (!state.tabelloneOwnerId && isHost);
 
   return (
-    <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-[1360px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-6">
       {/* Top Game HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={onBackToLobby}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Torna al Salotto</span>
-          </button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
-                Tombola Napoletana · Turno #{state.roundNumber}
-              </h1>
-              {isOnline && (
-                <span className="inline-flex items-center gap-1 text-xs font-mono-num text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" />
-                  Live {onlineRoom?.roomId}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <button
+              onClick={onBackToLobby}
+              className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Torna al Salotto"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Torna al Salotto</span>
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base sm:text-2xl font-display font-bold text-stone-100 truncate">
+                  Tombola <span className="hidden sm:inline">Napoletana </span>· #{state.roundNumber}
+                </h1>
+                {isOnline && (
+                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-mono-num text-emerald-400 shrink-0">
+                    <Wifi className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    <span className="hidden sm:inline">Live </span>{onlineRoom?.roomId}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 truncate">
+                <span className="font-mono-num text-amber-300 font-semibold">
+                  {myTokens} gettoni
                 </span>
-              )}
+                <span className="mx-1.5" aria-hidden="true">&middot;</span>
+                <span className="font-mono-num">{state.cardCost}/cart.</span>
+                {state.phase === 'PLAYING' ? (
+                  <>
+                    <span className="mx-1.5" aria-hidden="true">&middot;</span>
+                    <span className="font-mono-num">{state.drawnNumbers.length}/90</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="mx-1.5" aria-hidden="true">&middot;</span>
+                    <span>{players.length} gioc.</span>
+                  </>
+                )}
+              </p>
             </div>
-            <p className="text-xs text-stone-400 mt-0.5">
-              <span>{players.length} giocatori</span>
-              <span className="mx-1.5" aria-hidden="true">&middot;</span>
-              <span className="font-mono-num">{state.cardCost} gettoni / cartella</span>
-              <span className="mx-1.5" aria-hidden="true">&middot;</span>
-              <span className="font-mono-num text-amber-300">
-                I tuoi gettoni: {myTokens}
-              </span>
-              {state.phase === 'PLAYING' && (
-                <>
-                  <span className="mx-1.5" aria-hidden="true">&middot;</span>
-                  <span className="font-mono-num">{state.drawnNumbers.length}/90 estratti</span>
-                </>
-              )}
-            </p>
           </div>
+
+          <button
+            onClick={toggleMute}
+            className="sm:hidden w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
+            aria-label={muted ? 'Attiva suoni del tavolo' : 'Disattiva suoni del tavolo'}
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 sm:flex-wrap">
           <button
             onClick={() => setShowSmorfiaBook(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-950/50 border border-amber-600/50 hover:border-amber-400 text-xs font-medium text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-amber-950/50 border border-amber-600/50 hover:border-amber-400 text-xs font-medium text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>Smorfia (1–90)</span>
+            <span>Smorfia</span>
           </button>
 
           {state.phase !== 'BUYING' && !showInteractiveTabellone && (
             <button
               onClick={() => setShowDrawnHistoryModal(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-amber-400" />
-              <span>Numeri Usciti ({state.drawnNumbers.length})</span>
+              <span>Usciti ({state.drawnNumbers.length})</span>
             </button>
           )}
 
           {/* Segnaposto: Fagioli o Gettoni Rossi */}
-          <div className="flex items-center p-1 bg-stone-900 rounded-lg border border-stone-800">
+          <div className="flex items-center p-0.5 sm:p-1 bg-stone-900 rounded-lg border border-stone-800 shrink-0">
             <button
               onClick={() => setMarkerStyle('BEAN')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1963,12 +1982,12 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   : 'text-stone-400 hover:text-stone-200'
               }`}
             >
-              Gettoni Rossi
+              Gettoni
             </button>
           </div>
 
           {isHost && (
-            <div className="flex items-center p-1 bg-stone-900 rounded-lg border border-stone-800">
+            <div className="flex items-center p-0.5 sm:p-1 bg-stone-900 rounded-lg border border-stone-800 shrink-0">
               <button
                 onClick={() => handleToggleAutoBeanMode(false)}
                 className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1994,7 +2013,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
           <button
             onClick={toggleMute}
-            className="p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="hidden sm:flex p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva suoni del tavolo' : 'Disattiva suoni del tavolo'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -2003,7 +2022,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           {isHost && state.phase !== 'BUYING' && (
             <button
               onClick={handleNextRoundKeepTokens}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Nuovo Turno</span>
@@ -2012,48 +2031,18 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
         </div>
       </div>
 
-      {/* In modalità Locale: selettore postazione singola (così ogni giocatore vede SOLO le proprie cartelle) */}
-      {!isOnline && humanPlayers.length > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#16201a] border border-stone-800">
-          <div className="flex items-center gap-2 text-xs text-stone-300">
+      {/* Identità di questo Telefono (Regola 1 Singolo Giocatore per Telefono) */}
+      {viewerPlayer && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#16201a] border border-stone-800 text-xs">
+          <div className="flex items-center gap-2 text-stone-300">
             <Eye className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
-              Vista privata attiva per <strong className="text-amber-300">{viewerPlayer?.name}</strong> (vedi solo le tue cartelle)
+              Questo Telefono: <strong className="text-amber-300">{viewerPlayer.name}</strong> · Vedi solo le tue cartelle personali
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {humanPlayers.map((p) => {
-              const pTokens = state.tokensByPlayer[p.id] ?? state.startingTokens;
-              const pOpen = pendingParticipants.find((x) => x.playerId === p.id)?.totalOpen ?? 0;
-              const pPrize = pendingPrizeClaimants.find((x) => x.playerId === p.id)?.prize ?? null;
-              const isTab = state.tabelloneOwnerId === p.id;
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => setLocalViewerId(p.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    viewerId === p.id
-                      ? 'bg-amber-500 text-stone-950 font-semibold'
-                      : pPrize
-                      ? 'bg-amber-900/80 border border-amber-400 text-amber-100 hover:bg-amber-800/80'
-                      : pOpen > 0
-                      ? 'bg-red-950/70 border border-red-500/70 text-red-100 hover:bg-red-900/70'
-                      : 'bg-stone-900 border border-stone-800 text-stone-300 hover:text-stone-100'
-                  }`}
-                >
-                  {isTab && <Crown className="w-3.5 h-3.5 shrink-0" />}
-                  {pPrize && <Trophy className="w-3.5 h-3.5 shrink-0" />}
-                  <span>{p.name}</span>
-                  <span className="font-mono-num opacity-80">({pTokens})</span>
-                  {pPrize ? (
-                    <span className="font-mono-num font-bold text-[11px]">· {pPrize.tier}!</span>
-                  ) : pOpen > 0 ? (
-                    <span className="font-mono-num font-bold text-[11px]">· {pOpen} da chiudere</span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          <span className="font-mono-num text-[11px] text-stone-400">
+            {isOnline ? '1 Giocatore per Telefono (Stanza Live)' : '1 Giocatore Umano vs Automa CPU'}
+          </span>
         </div>
       )}
 
@@ -2074,117 +2063,124 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           FASE 1: ACQUISTO CARTELLE & SCELTA TABELLONIERE (BUYING)
          ======================================================================== */}
       {state.phase === 'BUYING' && (
-        <div className="space-y-6">
-          {/* Configurazione stanza (Host / Organizzatore) */}
+        <div className="space-y-4 sm:space-y-6">
+          {/* Configurazione stanza (Host / Organizzatore) — Collassabile su mobile */}
           {isHost && (
-            <div className="rounded-xl bg-[#16201a] border border-stone-800 p-5 flex flex-wrap items-center justify-between gap-5">
-              <div>
-                <h2 className="text-base font-display font-bold text-stone-100">
-                  Regole del Turno #{state.roundNumber}
-                </h2>
-                <p className="text-xs text-stone-400 mt-0.5">
+            <MobileCollapsible
+              title={`Regole del Turno #${state.roundNumber}`}
+              summary={`Costo ${state.cardCost} · Max ${state.maxCardsPerPlayer} cartelle${
+                state.roundNumber === 1 ? ` · ${state.startingTokens} gettoni` : ''
+              }`}
+              icon={<SlidersHorizontal className="w-4 h-4 text-amber-400" />}
+              defaultOpen={false}
+              alwaysOpenOn="lg"
+              className="rounded-xl bg-[#16201a] border border-stone-800"
+              bodyClassName="px-3.5 pb-4 sm:px-5 sm:pb-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-stone-800/70 lg:border-t-0 lg:pt-0">
+                <p className="hidden lg:block text-xs text-stone-400">
                   Imposta il prezzo delle cartelle e il massimo acquistabile da ciascun giocatore.
                 </p>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-4">
-                {state.roundNumber === 1 && (
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                  {state.roundNumber === 1 && (
+                    <div className="space-y-1">
+                      <span className="block text-[11px] text-stone-400">Gettoni iniziali</span>
+                      <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
+                        {[50, 100, 150, 200].map((amt) => (
+                          <button
+                            key={amt}
+                            onClick={() => handleUpdateRoomConfig({ startingTokens: amt })}
+                            className={`px-2.5 py-1.5 sm:py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                              state.startingTokens === amt
+                                ? 'bg-amber-500 text-stone-950 font-bold'
+                                : 'text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            {amt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-1">
-                    <span className="block text-[11px] text-stone-400">Gettoni iniziali stanza</span>
+                    <span className="block text-[11px] text-stone-400">Costo 1 Cartella</span>
                     <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
-                      {[50, 100, 150, 200].map((amt) => (
+                      {[5, 10, 15, 20].map((cost) => (
                         <button
-                          key={amt}
-                          onClick={() => handleUpdateRoomConfig({ startingTokens: amt })}
-                          className={`px-2.5 py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                            state.startingTokens === amt
+                          key={cost}
+                          onClick={() => handleUpdateRoomConfig({ cardCost: cost })}
+                          className={`px-2.5 py-1.5 sm:py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                            state.cardCost === cost
                               ? 'bg-amber-500 text-stone-950 font-bold'
                               : 'text-stone-400 hover:text-stone-200'
                           }`}
                         >
-                          {amt}
+                          {cost}
                         </button>
                       ))}
                     </div>
                   </div>
-                )}
 
-                <div className="space-y-1">
-                  <span className="block text-[11px] text-stone-400">Costo 1 Cartella</span>
-                  <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
-                    {[5, 10, 15, 20].map((cost) => (
-                      <button
-                        key={cost}
-                        onClick={() => handleUpdateRoomConfig({ cardCost: cost })}
-                        className={`px-2.5 py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                          state.cardCost === cost
-                            ? 'bg-amber-500 text-stone-950 font-bold'
-                            : 'text-stone-400 hover:text-stone-200'
-                        }`}
-                      >
-                        {cost}
-                      </button>
-                    ))}
+                  <div className="space-y-1">
+                    <span className="block text-[11px] text-stone-400">Max Cartelle</span>
+                    <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
+                      {[2, 4, 6, 8, 10].map((maxC) => (
+                        <button
+                          key={maxC}
+                          onClick={() => handleUpdateRoomConfig({ maxCardsPerPlayer: maxC })}
+                          className={`px-2.5 py-1.5 sm:py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                            state.maxCardsPerPlayer === maxC
+                              ? 'bg-amber-500 text-stone-950 font-bold'
+                              : 'text-stone-400 hover:text-stone-200'
+                          }`}
+                        >
+                          {maxC}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
+                  {anyPlayerBroke && (
+                    <button
+                      onClick={handleRefillBrokePlayers}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      +50 gettoni a chi è a secco
+                    </button>
+                  )}
+
+                  {state.roundNumber > 1 && (
+                    <button
+                      onClick={handleResetEntireSession}
+                      className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-red-500/50 text-xs text-stone-300 hover:text-red-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Reset Gettoni
+                    </button>
+                  )}
                 </div>
-
-                <div className="space-y-1">
-                  <span className="block text-[11px] text-stone-400">Max Cartelle / Giocatore</span>
-                  <div className="flex items-center p-1 bg-stone-950 rounded-lg border border-stone-800">
-                    {[2, 4, 6, 8, 10].map((maxC) => (
-                      <button
-                        key={maxC}
-                        onClick={() => handleUpdateRoomConfig({ maxCardsPerPlayer: maxC })}
-                        className={`px-2.5 py-1 text-xs font-mono-num rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                          state.maxCardsPerPlayer === maxC
-                            ? 'bg-amber-500 text-stone-950 font-bold'
-                            : 'text-stone-400 hover:text-stone-200'
-                        }`}
-                      >
-                        {maxC}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {anyPlayerBroke && (
-                  <button
-                    onClick={handleRefillBrokePlayers}
-                    className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    +50 gettoni a chi è a secco
-                  </button>
-                )}
-
-                {state.roundNumber > 1 && (
-                  <button
-                    onClick={handleResetEntireSession}
-                    className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-red-500/50 text-xs text-stone-300 hover:text-red-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Reset Gettoni
-                  </button>
-                )}
               </div>
-            </div>
+            </MobileCollapsible>
           )}
 
           {/* Griglia Acquisto Personale (Sinistra) + Stato Tavolo e Montepremi (Destra) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
             {/* Pannello Giocatore Corrente */}
-            <div className="lg:col-span-7 rounded-xl wood-walnut-frame p-1.5">
-              <div className="rounded-lg bg-baize-felt baize-stitched p-6 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-emerald-900/60">
+            <div className="lg:col-span-7 rounded-xl wood-walnut-frame p-1 sm:p-1.5">
+              <div className="rounded-lg bg-baize-felt baize-stitched p-3.5 sm:p-6 space-y-4 sm:space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-emerald-900/60">
                   <div>
                     <div className="text-xs text-amber-300 font-medium">
                       Scelta privata per {viewerPlayer?.name}
                     </div>
-                    <h2 className="text-2xl font-display font-bold text-stone-100 mt-0.5">
+                    <h2 className="text-xl sm:text-2xl font-display font-bold text-stone-100 mt-0.5">
                       Prendi le tue cartelle
                     </h2>
                   </div>
-                  <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-black/40 border border-amber-500/40">
+                  <div className="flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-black/40 border border-amber-500/40">
                     <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className="text-lg font-mono-num font-bold text-amber-300">
+                    <span className="text-base sm:text-lg font-mono-num font-bold text-amber-300">
                       {myTokens}
                     </span>
                     <span className="text-xs text-stone-300">gettoni</span>
@@ -2277,16 +2273,54 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   </button>
                 </div>
 
-                {/* Anteprima delle sole cartelle acquistate dal giocatore corrente */}
+                {/* Conferma Pronto & Avvia (sempre subito raggiungibili prima dell'anteprima) */}
+                <div className="pt-1 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
+                  <button
+                    onClick={handleToggleReady}
+                    disabled={myCards.length === 0 && !isViewerTabelloneOwner}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
+                      isMyReady
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        : 'bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-100'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{isMyReady ? 'Pronto per iniziare!' : 'Conferma le mie scelte'}</span>
+                  </button>
+
+                  {isHost && (
+                    <button
+                      onClick={handleStartRound}
+                      disabled={state.cards.length === 0 && !state.tabelloneOwnerId}
+                      className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-3 rounded-lg brass-plaque hover:brightness-110 active:scale-[0.98] disabled:opacity-40 font-bold text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Avvia Estrazione ({state.potTokens} gettoni)</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Anteprima espandibile delle cartelle acquistate dal giocatore corrente */}
                 {myCards.length > 0 && (
-                  <div className="space-y-3">
-                    <div className="text-xs font-medium text-amber-200">
-                      Anteprima delle tue {myCards.length} {myCards.length === 1 ? 'cartella' : 'cartelle'} (visibili solo a te)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <MobileCollapsible
+                    title={`Anteprima delle tue ${myCards.length} ${
+                      myCards.length === 1 ? 'cartella' : 'cartelle'
+                    }`}
+                    summary={`Tocca per vedere i numeri (${myCards
+                      .slice(0, 3)
+                      .map((c, i) => formatCardSerial(c.serialNumber || i + 1))
+                      .join(', ')}${myCards.length > 3 ? '…' : ''})`}
+                    icon={<Eye className="w-4 h-4 text-amber-300" />}
+                    defaultOpen={false}
+                    alwaysOpenOn="never"
+                    className="rounded-xl bg-black/30 border border-emerald-900/70"
+                    headerClassName="px-3.5 py-2.5"
+                    bodyClassName="px-3 pb-3.5 sm:px-4 sm:pb-4"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
                       {myCards.map((card, idx) => (
-                        <div key={card.id} className="rounded-lg tombola-paper-card p-3">
-                          <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-amber-900/30 text-xs font-bold text-stone-900">
+                        <div key={card.id} className="rounded-lg tombola-paper-card p-2.5 sm:p-3">
+                          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-amber-900/30 text-xs font-bold text-stone-900">
                             <span className="font-mono-num text-red-900">
                               {formatCardSerial(card.serialNumber || idx + 1)}
                             </span>
@@ -2315,54 +2349,28 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </MobileCollapsible>
                 )}
-
-                {/* Conferma Pronto */}
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    onClick={handleToggleReady}
-                    disabled={myCards.length === 0 && !isViewerTabelloneOwner}
-                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
-                      isMyReady
-                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                        : 'bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-100'
-                    }`}
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>{isMyReady ? 'Pronto per iniziare!' : 'Conferma le mie scelte'}</span>
-                  </button>
-
-                  {isHost && (
-                    <button
-                      onClick={handleStartRound}
-                      disabled={state.cards.length === 0 && !state.tabelloneOwnerId}
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-lg brass-plaque hover:brightness-110 disabled:opacity-40 font-bold text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>Avvia Estrazione ({state.potTokens} gettoni in palio)</span>
-                    </button>
-                  )}
-                </div>
               </div>
             </div>
 
-            {/* Colonna Destra: Giocatori al Tavolo (solo gettoni e numero cartelle) + Montepremi */}
-            <div className="lg:col-span-5 space-y-5">
-              <div className="rounded-xl bg-[#16201a] border border-stone-800 p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-amber-400" />
-                    <h3 className="text-base font-display font-semibold text-stone-100">
-                      Giocatori al Tavolo
-                    </h3>
-                  </div>
-                  <span className="text-xs font-mono-num text-stone-400">
+            {/* Colonna Destra: Giocatori al Tavolo + Montepremi (Collassabili su mobile) */}
+            <div className="lg:col-span-5 space-y-3 sm:space-y-5">
+              <MobileCollapsible
+                title={`Giocatori al Tavolo (${players.length})`}
+                summary={`${state.readyPlayers.length}/${players.length} pronti · Montepremi ${state.potTokens} gettoni`}
+                icon={<Users className="w-4 h-4 text-amber-400" />}
+                rightSlot={
+                  <span className="hidden lg:inline text-xs font-mono-num text-stone-400">
                     Montepremi: <strong className="text-amber-300">{state.potTokens}</strong>
                   </span>
-                </div>
-
-                <div className="divide-y divide-stone-800/80">
+                }
+                defaultOpen={false}
+                alwaysOpenOn="lg"
+                className="rounded-xl bg-[#16201a] border border-stone-800"
+                bodyClassName="px-3.5 pb-4 sm:px-5 sm:pb-5"
+              >
+                <div className="divide-y divide-stone-800/80 pt-1">
                   {players.map((p) => {
                     const bal = state.tokensByPlayer[p.id] ?? state.startingTokens;
                     const pSerials = serialsByPlayer[p.id] || [];
@@ -2376,7 +2384,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                         ? pSerials.map(formatCardSerial).join(', ')
                         : `${formatCardSerial(pSerials[0])}…${formatCardSerial(pSerials[count - 1])}`;
                     return (
-                      <div key={p.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                      <div key={p.id} className="py-2.5 sm:py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 text-sm font-semibold text-stone-100 truncate">
                             {ownsTab && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
@@ -2412,37 +2420,39 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </MobileCollapsible>
 
               {/* Anteprima Premi del Montepremi */}
-              <div className="rounded-xl bg-[#16201a] border border-stone-800 p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-amber-400" />
-                    <h3 className="text-base font-display font-semibold text-stone-100">
-                      Premi del Turno
-                    </h3>
-                  </div>
-                  <span className="text-xs font-mono-num text-amber-300 font-bold">
-                    {state.potTokens} gettoni totali
+              <MobileCollapsible
+                title="Premi del Turno"
+                summary={`Montepremi ${state.potTokens} gettoni · Ambo → Tombola`}
+                icon={<Trophy className="w-4 h-4 text-amber-400" />}
+                rightSlot={
+                  <span className="hidden lg:inline text-xs font-mono-num text-amber-300 font-bold">
+                    {state.potTokens} gettoni
                   </span>
-                </div>
-                <div className="grid grid-cols-5 gap-2">
+                }
+                defaultOpen={false}
+                alwaysOpenOn="lg"
+                className="rounded-xl bg-[#16201a] border border-stone-800"
+                bodyClassName="px-3.5 pb-4 sm:px-5 sm:pb-5"
+              >
+                <div className="grid grid-cols-5 gap-1.5 sm:gap-2 pt-1">
                   {state.prizes.map((pr) => (
                     <div
                       key={pr.tier}
-                      className="p-2.5 rounded-lg bg-stone-950/70 border border-stone-800 text-center"
+                      className="p-2 sm:p-2.5 rounded-lg bg-stone-950/70 border border-stone-800 text-center"
                     >
-                      <div className="text-[10px] font-mono-num font-bold text-amber-400">
+                      <div className="text-[9px] sm:text-[10px] font-mono-num font-bold text-amber-400 truncate">
                         {pr.tier}
                       </div>
-                      <div className="text-sm font-mono-num font-bold text-stone-100 mt-1">
+                      <div className="text-xs sm:text-sm font-mono-num font-bold text-stone-100 mt-1">
                         +{pr.coins}
                       </div>
                     </div>
                   ))}
                 </div>
-              </div>
+              </MobileCollapsible>
             </div>
           </div>
         </div>
@@ -2455,8 +2465,8 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
         <>
           {/* Pulsante Rivendicazione Premio (Ambo, Terna, Quaterna, Cinquina, Tombola) */}
           {state.phase === 'PLAYING' && myClaimablePrize && (
-            <div className="relative rounded-xl wood-walnut-frame p-1.5 shadow-[0_0_32px_rgba(245,158,11,0.35)]">
-              <div className="rounded-lg bg-gradient-to-r from-amber-950/90 via-[#2a1d0d] to-amber-950/90 border border-amber-400/70 px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="relative rounded-xl wood-walnut-frame p-1 sm:p-1.5 shadow-[0_0_32px_rgba(245,158,11,0.35)]">
+              <div className="rounded-lg bg-gradient-to-r from-amber-950/90 via-[#2a1d0d] to-amber-950/90 border border-amber-400/70 px-3.5 sm:px-5 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full brass-plaque flex items-center justify-center shrink-0">
                     <Trophy className="w-5 h-5 text-stone-950" />
@@ -2465,7 +2475,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     <div className="text-sm sm:text-base font-display font-bold text-amber-200">
                       Hai completato {myClaimablePrize.tier}!
                     </div>
-                    <p className="text-xs text-stone-200">
+                    <p className="text-xs text-stone-200 truncate">
                       <span>{myClaimablePrize.cardLabel}</span>
                       <span className="mx-1.5" aria-hidden="true">&middot;</span>
                       <span className="font-mono-num text-amber-300">
@@ -2477,11 +2487,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
                 <button
                   onClick={handleClaimPrize}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg brass-plaque hover:brightness-110 font-extrabold text-sm shadow-[0_0_24px_rgba(251,191,36,0.5)] transition-transform active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 sm:px-6 py-3 rounded-lg brass-plaque hover:brightness-110 font-extrabold text-sm shadow-[0_0_24px_rgba(251,191,36,0.5)] transition-transform active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>
-                    Rivendica {myClaimablePrize.tier}! (+{myClaimablePrize.coins} gettoni)
+                    Rivendica {myClaimablePrize.tier}! (+{myClaimablePrize.coins})
                   </span>
                 </button>
               </div>
@@ -2490,18 +2500,18 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
           {/* Banner Fine Turno */}
           {state.phase === 'ROUND_OVER' && (
-            <div className="rounded-xl wood-walnut-frame p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-xl wood-walnut-frame p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-amber-300 text-sm font-bold">
                   <Sparkles className="w-4 h-4" />
                   <span>Turno #{state.roundNumber} Concluso · Tombola Assegnata!</span>
                 </div>
-                <p className="text-sm text-stone-200">{state.announcement}</p>
+                <p className="text-xs sm:text-sm text-stone-200">{state.announcement}</p>
               </div>
               {isHost ? (
                 <button
                   onClick={handleNextRoundKeepTokens}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg brass-plaque hover:brightness-110 font-bold text-sm whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg brass-plaque hover:brightness-110 font-bold text-sm whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Prossimo Turno (Mantieni Gettoni)</span>
@@ -2515,14 +2525,14 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           )}
 
           {/* Stage Estrazione Animata + Albo Premi */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
             {/* Panariello + Cippariello 3D Animato + Stato Blocco Chiusura Caselle */}
-            <div className="lg:col-span-6 rounded-xl wood-walnut-frame p-1.5">
-              <div className="h-full rounded-lg bg-baize-felt baize-stitched p-5 flex flex-col justify-between gap-4">
-                <div className="flex items-start gap-4">
+            <div className="lg:col-span-6 rounded-xl wood-walnut-frame p-1 sm:p-1.5">
+              <div className="h-full rounded-lg bg-baize-felt baize-stitched p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4">
+                <div className="flex items-start gap-3 sm:gap-4">
                   {/* Cippariello 3D con animazione Pop-Out & Anello Ottone */}
-                  <div className="flex flex-col items-center gap-2 shrink-0">
-                    <div className="relative flex items-center justify-center w-24 h-24">
+                  <div className="flex flex-col items-center gap-1.5 sm:gap-2 shrink-0">
+                    <div className="relative flex items-center justify-center w-20 h-20 sm:w-24 sm:h-24">
                       {!isDrawingAnim && lastDrawn && revealKey > 0 && (
                         <span
                           key={`ring-${revealKey}`}
@@ -2532,7 +2542,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       )}
                       <div
                         key={isDrawingAnim ? 'rolling' : `token-${revealKey}`}
-                        className={`w-22 h-22 rounded-full wood-token-3d flex flex-col items-center justify-center shrink-0 ${
+                        className={`w-[74px] h-[74px] sm:w-22 sm:h-22 rounded-full wood-token-3d flex flex-col items-center justify-center shrink-0 ${
                           isDrawingAnim
                             ? 'scale-105 opacity-95'
                             : revealKey > 0
@@ -2540,10 +2550,10 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                             : ''
                         }`}
                       >
-                        <span className="text-[10px] font-mono-num uppercase tracking-widest text-amber-950/75 font-bold -mb-1">
+                        <span className="text-[9px] sm:text-[10px] font-mono-num uppercase tracking-widest text-amber-950/75 font-bold -mb-1">
                           N°
                         </span>
-                        <span className="text-4xl font-display font-extrabold font-mono-num leading-none">
+                        <span className="text-3xl sm:text-4xl font-display font-extrabold font-mono-num leading-none">
                           {displayedSmorfiaNum ?? '—'}
                         </span>
                       </div>
@@ -2584,15 +2594,24 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       </div>
                     ) : activeSmorfia ? (
                       <div key={`smorfia-${displayedSmorfiaNum}`} className="space-y-1.5 animate-smorfia-slide">
-                        <div className="text-xl sm:text-2xl font-display font-bold text-amber-100">
+                        <div className="text-lg sm:text-2xl font-display font-bold text-amber-100 leading-tight">
                           {activeSmorfia.napoletano}{' '}
-                          <span className="text-sm font-sans font-normal text-stone-300">
+                          <span className="text-xs sm:text-sm font-sans font-normal text-stone-300">
                             ({activeSmorfia.italiano})
                           </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-stone-200/95 leading-relaxed bg-black/25 p-3 rounded-lg border border-amber-500/20">
-                          {activeSmorfia.significato}
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSmorfiaExpanded((v) => !v)}
+                          className="w-full text-left text-xs sm:text-sm text-stone-200/95 leading-relaxed bg-black/25 px-2.5 py-2 sm:p-3 rounded-lg border border-amber-500/20 cursor-pointer sm:cursor-default"
+                        >
+                          <span className={smorfiaExpanded ? '' : 'line-clamp-2 sm:line-clamp-none'}>
+                            {activeSmorfia.significato}
+                          </span>
+                          <span className="sm:hidden block text-[10px] text-amber-300/80 font-mono-num mt-1">
+                            {smorfiaExpanded ? 'Riduci significato ▲' : 'Leggi tutto ▼'}
+                          </span>
+                        </button>
                       </div>
                     ) : (
                       <div className="space-y-1">
@@ -2680,22 +2699,6 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                         In attesa che il vincitore rivendichi il premio.
                       </span>
                     </div>
-
-                    {!isOnline && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {pendingPrizeClaimants
-                          .filter((c) => !c.isBot && c.playerId !== viewerId)
-                          .map((c) => (
-                            <button
-                              key={c.playerId}
-                              onClick={() => setLocalViewerId(c.playerId)}
-                              className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-[11px] whitespace-nowrap cursor-pointer"
-                            >
-                              Passa a {c.playerName} ({c.prize.tier})
-                            </button>
-                          ))}
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -2737,23 +2740,6 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                         </span>
                       )}
                     </div>
-
-                    {/* In locale: scorciatoia per passare subito al giocatore umano che deve chiudere */}
-                    {!isOnline && isExtractionLockedByPending && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {pendingParticipants
-                          .filter((p) => !p.isBot && p.playerId !== viewerId)
-                          .map((p) => (
-                            <button
-                              key={p.playerId}
-                              onClick={() => setLocalViewerId(p.playerId)}
-                              className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-[11px] whitespace-nowrap cursor-pointer"
-                            >
-                              Passa a {p.playerName}
-                            </button>
-                          ))}
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -2816,70 +2802,75 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
               </div>
             </div>
 
-            {/* Albo dei Premi & Gettoni Giocatori */}
-            <div className="lg:col-span-6 rounded-xl wood-walnut-frame p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-amber-400" />
-                    <h2 className="text-base font-display font-semibold text-stone-100">
-                      Albo dei Premi
-                    </h2>
-                  </div>
-                  <span className="brass-plaque px-2.5 py-0.5 rounded text-xs font-mono-num font-bold">
-                    {state.potTokens} Gettoni in palio
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                  {state.prizes.map((pr) => {
-                    const isWon = pr.winnerName !== null;
-                    const isJustWon = glowingPrizeTier === pr.tier;
-                    return (
-                      <div
-                        key={pr.tier}
-                        className={`p-3 rounded-lg border transition-all flex flex-col justify-between ${
-                          isJustWon
-                            ? 'bg-amber-900/70 border-amber-300 text-amber-50 ring-2 ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.55)] scale-[1.03]'
-                            : isWon
-                            ? 'bg-amber-950/50 border-amber-400/80 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.18)]'
-                            : 'bg-[#14100d]/90 border-stone-800 text-stone-300'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between text-xs font-mono-num">
-                            <span className="font-bold text-amber-400">{pr.tier}</span>
-                            <span>+{pr.coins}</span>
-                          </div>
-                          <div className="text-[11px] text-stone-400 mt-0.5">{pr.label}</div>
+            {/* Albo dei Premi & Gettoni Giocatori (Collassabile su mobile, sempre aperto su desktop) */}
+            <MobileCollapsible
+              title="Albo dei Premi"
+              summary={(() => {
+                const nextP = state.prizes.find((p) => p.winnerName === null);
+                const wonCount = state.prizes.filter((p) => p.winnerName !== null).length;
+                return nextP
+                  ? `In palio: ${nextP.tier} (+${nextP.coins}) · ${wonCount}/5 assegnati`
+                  : 'Tutti i 5 premi assegnati!';
+              })()}
+              icon={<Trophy className="w-4 h-4 text-amber-400" />}
+              rightSlot={
+                <span className="brass-plaque px-2 sm:px-2.5 py-0.5 rounded text-[10px] sm:text-xs font-mono-num font-bold">
+                  {state.potTokens} Gettoni
+                </span>
+              }
+              defaultOpen={false}
+              alwaysOpenOn="lg"
+              className="lg:col-span-6 rounded-xl wood-walnut-frame flex flex-col justify-between"
+              bodyClassName="px-3.5 pb-3.5 sm:px-5 sm:pb-5 flex-1 flex flex-col justify-between gap-3.5 sm:gap-4"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 pt-1">
+                {state.prizes.map((pr) => {
+                  const isWon = pr.winnerName !== null;
+                  const isJustWon = glowingPrizeTier === pr.tier;
+                  return (
+                    <div
+                      key={pr.tier}
+                      className={`p-2.5 sm:p-3 rounded-lg border transition-all flex flex-col justify-between last:col-span-2 sm:last:col-span-1 ${
+                        isJustWon
+                          ? 'bg-amber-900/70 border-amber-300 text-amber-50 ring-2 ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.55)] scale-[1.03]'
+                          : isWon
+                          ? 'bg-amber-950/50 border-amber-400/80 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.18)]'
+                          : 'bg-[#14100d]/90 border-stone-800 text-stone-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between text-xs font-mono-num">
+                          <span className="font-bold text-amber-400">{pr.tier}</span>
+                          <span>+{pr.coins}</span>
                         </div>
-
-                        <div className="mt-3 pt-2 border-t border-stone-800/80 text-xs">
-                          {isWon ? (
-                            <div>
-                              <div className="font-semibold text-amber-300 truncate">
-                                {pr.winnerName}
-                              </div>
-                              {pr.cardSerialLabel && (
-                                <div className="text-[10px] font-mono-num text-amber-200/80 truncate mt-0.5">
-                                  {pr.cardSerialLabel.replace('Cartella ', '')}
-                                </div>
-                              )}
-                              <div className="text-[11px] font-mono-num text-stone-400 truncate mt-0.5">
-                                [{pr.winningNumbers.slice(0, 5).join(', ')}]
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-stone-500">In palio</span>
-                          )}
-                        </div>
+                        <div className="text-[11px] text-stone-400 mt-0.5">{pr.label}</div>
                       </div>
-                    );
-                  })}
-                </div>
+
+                      <div className="mt-2.5 sm:mt-3 pt-2 border-t border-stone-800/80 text-xs">
+                        {isWon ? (
+                          <div>
+                            <div className="font-semibold text-amber-300 truncate">
+                              {pr.winnerName}
+                            </div>
+                            {pr.cardSerialLabel && (
+                              <div className="text-[10px] font-mono-num text-amber-200/80 truncate mt-0.5">
+                                {pr.cardSerialLabel.replace('Cartella ', '')}
+                              </div>
+                            )}
+                            <div className="text-[11px] font-mono-num text-stone-400 truncate mt-0.5">
+                              [{pr.winningNumbers.slice(0, 5).join(', ')}]
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-stone-500">In palio</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Barra sintetica gettoni al tavolo (senza storico) */}
+              {/* Barra sintetica gettoni al tavolo */}
               <div className="pt-3 border-t border-stone-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-stone-300">
                 <span className="text-stone-400 font-medium">Gettoni:</span>
                 {players.map((p) => {
@@ -2896,39 +2887,48 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </MobileCollapsible>
           </div>
 
-          {/* Area Principale: Tabellone (solo per Tabelloniere/Host libero) + SOLO le proprie Cartelle */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Area Principale: Tabellone (espandibile su mobile) + SOLO le proprie Cartelle */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
             {showInteractiveTabellone && (
-              <div className="xl:col-span-5 rounded-xl wood-walnut-frame p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Crown className="w-4 h-4 text-amber-400" />
-                      <h2 className="text-base font-display font-semibold text-stone-100">
-                        {isViewerTabelloneOwner
-                          ? 'Il Tuo Tabellone (6 Cartelle Madre)'
-                          : 'Tabellone del Banco'}
-                      </h2>
-                    </div>
-                    <p className="text-xs text-stone-400 mt-0.5">
-                      {isViewerTabelloneOwner && !state.autoBeanMode
-                        ? 'Tocca i numeri estratti evidenziati per incastonare il cippariello'
-                        : 'I cipparielli estratti si illuminano sul tabellone'}
-                    </p>
-                  </div>
+              <MobileCollapsible
+                title={
+                  isViewerTabelloneOwner
+                    ? 'Il Tuo Tabellone (6 Cartelle)'
+                    : 'Tabellone del Banco'
+                }
+                summary={
+                  myPending && myPending.openTabelloneCells > 0
+                    ? `${myPending.openTabelloneCells} numeri da chiudere sul Tabellone · Tocca per aprire`
+                    : `${state.drawnNumbers.length}/90 estratti · Tocca per aprire il Tabellone`
+                }
+                icon={<Crown className="w-4 h-4 text-amber-400" />}
+                rightSlot={
                   <span className="text-xs font-mono-num text-amber-300 shrink-0">
-                    {90 - state.drawnNumbers.length} nel panariello
+                    {90 - state.drawnNumbers.length} rim.
                   </span>
-                </div>
+                }
+                defaultOpen={myCards.length === 0}
+                inlineWhen={myCards.length === 0}
+                alwaysOpenOn="xl"
+                className={`xl:col-span-5 rounded-xl wood-walnut-frame ${
+                  myPending && myPending.openTabelloneCells > 0 ? 'ring-2 ring-amber-400/80' : ''
+                }`}
+                bodyClassName="px-3 pb-3 sm:px-5 sm:pb-5 space-y-2.5 sm:space-y-3"
+              >
+                <p className="text-[11px] sm:text-xs text-stone-400">
+                  {isViewerTabelloneOwner && !state.autoBeanMode
+                    ? 'Tocca i numeri estratti evidenziati per chiuderli'
+                    : 'I cipparielli estratti si illuminano sul tabellone'}
+                </p>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2 sm:gap-3">
                   {TABELLONE_BLOCKS.map((block, bIdx) => (
                     <div
                       key={bIdx}
-                      className="p-2.5 rounded-lg bg-baize-felt border border-amber-900/50 space-y-1.5 shadow-inner"
+                      className="p-1.5 sm:p-2.5 rounded-lg bg-baize-felt border border-amber-900/50 space-y-1 sm:space-y-1.5 shadow-inner"
                     >
                       {block.map((row, rIdx) => (
                         <div key={rIdx} className="grid grid-cols-5 gap-1">
@@ -2973,7 +2973,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     </div>
                   ))}
                 </div>
-              </div>
+              </MobileCollapsible>
             )}
 
             {/* Area Cartelle Personali (SOLO quelle del viewerId corrente!) */}
@@ -3023,20 +3023,20 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     return (
                       <div
                         key={card.id}
-                        className={`rounded-xl tombola-paper-card p-4 transition-transform ${
+                        className={`rounded-xl tombola-paper-card p-2.5 sm:p-4 transition-transform ${
                           openCount > 0 ? 'ring-2 ring-amber-400' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 pb-2 mb-3 border-b-2 border-amber-900/30">
-                          <div className="min-w-0 flex items-baseline gap-2">
-                            <span className="text-sm font-display font-bold text-stone-900 truncate">
+                        <div className="flex items-center justify-between gap-2 pb-1.5 sm:pb-2 mb-2 sm:mb-3 border-b-2 border-amber-900/30">
+                          <div className="min-w-0 flex items-baseline gap-1.5 sm:gap-2">
+                            <span className="text-xs sm:text-sm font-display font-bold text-stone-900 truncate">
                               {card.playerName}
                             </span>
                             <span className="text-xs font-mono-num font-extrabold text-red-900 shrink-0">
                               {formatCardSerial(card.serialNumber || idx + 1)}
                             </span>
-                            <span className="text-[11px] font-mono-num text-amber-900/80 shrink-0">
-                              Serie {card.seriesNumber || Math.floor(idx / 6) + 1}
+                            <span className="text-[10px] sm:text-[11px] font-mono-num text-amber-900/80 shrink-0">
+                              S.{card.seriesNumber || Math.floor(idx / 6) + 1}
                             </span>
                           </div>
                           <span className="text-xs font-mono-num font-bold text-red-900 shrink-0">
@@ -3044,15 +3044,15 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                           </span>
                         </div>
 
-                        <div className="grid grid-rows-3 gap-1.5 bg-amber-900/15 p-2 rounded-lg border-2 border-amber-900/40">
+                        <div className="grid grid-rows-3 gap-1 sm:gap-1.5 bg-amber-900/15 p-1.5 sm:p-2 rounded-lg border-2 border-amber-900/40">
                           {[card.r0, card.r1, card.r2].map((row, rIdx) => (
-                            <div key={rIdx} className="grid grid-cols-9 gap-1">
+                            <div key={rIdx} className="grid grid-cols-9 gap-0.5 sm:gap-1">
                               {row.map((cellNum, cIdx) => {
                                 if (cellNum <= 0) {
                                   return (
                                     <div
                                       key={cIdx}
-                                      className="h-11 rounded bg-[#e5d5b5]/70 border border-amber-900/20"
+                                      className="h-10 sm:h-11 rounded bg-[#e5d5b5]/70 border border-amber-900/20"
                                     />
                                   );
                                 }
@@ -3064,7 +3064,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                                     key={cIdx}
                                     type="button"
                                     onClick={() => handleManualCardCellClick(card.id, cellNum)}
-                                    className={`h-11 rounded font-mono-num text-xs sm:text-sm font-extrabold flex items-center justify-center transition-all relative cursor-pointer ${
+                                    className={`h-10 sm:h-11 rounded font-mono-num text-[13px] sm:text-sm font-extrabold flex items-center justify-center transition-all relative cursor-pointer active:scale-95 ${
                                       isMarked
                                         ? 'bg-[#efe2c6] text-stone-900 border-2 border-amber-900/60 shadow-inner'
                                         : isDrawnButUnmarked
@@ -3122,7 +3122,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto grid grid-cols-10 gap-1.5 bg-[#121a16]">
+            <div className="p-3.5 sm:p-5 overflow-y-auto grid grid-cols-6 sm:grid-cols-10 gap-1.5 bg-[#121a16]">
               {Array.from({ length: 90 }, (_, i) => i + 1).map((num) => {
                 const isDrawn = drawnSet.has(num);
                 const isLatest = lastDrawn === num;

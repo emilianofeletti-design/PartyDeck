@@ -17,6 +17,7 @@ import {
 import { TablePlayer } from '../types/game';
 import { tabletopSound } from '../utils/soundEffects';
 import { OnlineRoomDoc, OnlineSecretDoc } from '../services/roomService';
+import { MobileCollapsible } from './MobileCollapsible';
 
 interface MascheraVenezianaGameProps {
   players: TablePlayer[];
@@ -154,7 +155,7 @@ interface LocalSecretCard {
 }
 
 export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
-  players,
+  players: rawPlayers,
   onBackToLobby,
   onRecordWin,
   onlineRoom,
@@ -167,6 +168,21 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   const isOnline = Boolean(onlineRoom && (onPushGameState || onMutateGameState) && onDealSecret);
   const isHost = !isOnline || onlineRoom?.hostUid === currentUid;
 
+  // Regola 1 Telefono = 1 Singolo Giocatore Umano
+  const myPhonePlayerId = useMemo(() => {
+    if (isOnline && currentUid) return currentUid;
+    const firstHuman = rawPlayers.find((p) => !p.isBot);
+    return firstHuman?.id ?? rawPlayers[0]?.id ?? null;
+  }, [isOnline, currentUid, rawPlayers]);
+
+  const players = useMemo<TablePlayer[]>(() => {
+    if (isOnline) return rawPlayers;
+    return rawPlayers.map((p) => ({
+      ...p,
+      isBot: p.id === myPhonePlayerId ? false : true,
+    }));
+  }, [isOnline, rawPlayers, myPhonePlayerId]);
+
   const [phase, setPhase] = useState<MascheraPhase>('SETUP');
   const [locationName, setLocationName] = useState<string>(VENETIAN_LOCATIONS[0].name);
   const [infiltratorUid, setInfiltratorUid] = useState<string>('');
@@ -174,13 +190,10 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   const [locationDigest, setLocationDigest] = useState<string>('');
   const [infiltratorDigest, setInfiltratorDigest] = useState<string>('');
   const [localSecrets, setLocalSecrets] = useState<Record<string, LocalSecretCard>>({});
-  const [revealIndex, setRevealIndex] = useState<number>(0);
-  const [isPeekingLocal, setIsPeekingLocal] = useState<boolean>(false);
-  const [isPeekingOnline, setIsPeekingOnline] = useState<boolean>(false);
+  const [isPeekingMyScroll, setIsPeekingMyScroll] = useState<boolean>(false);
   const [secondsLeft, setSecondsLeft] = useState<number>(240);
   const [questionIdx, setQuestionIdx] = useState<number>(0);
   const [votes, setVotes] = useState<Record<string, string>>({});
-  const [localVoterIdx, setLocalVoterIdx] = useState<number>(0);
   const [resultTitle, setResultTitle] = useState<string>('');
   const [resultSummary, setResultSummary] = useState<string>('');
   const [showGuessLocationModal, setShowGuessLocationModal] = useState<boolean>(false);
@@ -191,14 +204,21 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   }, []);
 
   const myPlayer = useMemo(
-    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
-    [players, currentUid]
+    () => (myPhonePlayerId ? players.find((p) => p.id === myPhonePlayerId) || null : null),
+    [players, myPhonePlayerId]
   );
 
   const onlineMyCard =
     mySecret?.gameType === 'MASCHERA_VENEZIANA'
       ? (mySecret.payload as unknown as LocalSecretCard)
       : null;
+
+  // Strictly ONLY this phone owner's personal scroll (online or local)
+  const mySecretCard: LocalSecretCard | null = isOnline
+    ? onlineMyCard
+    : myPlayer
+    ? localSecrets[myPlayer.id] || null
+    : null;
 
   const commitOnlineState = useCallback(
     async (next: MascheraOnlineState) => {
@@ -260,12 +280,9 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
     setLocationDigest(locHash);
     setInfiltratorDigest(infHash);
     setLocalSecrets(secretsMap);
-    setRevealIndex(0);
-    setIsPeekingLocal(false);
-    setIsPeekingOnline(false);
+    setIsPeekingMyScroll(false);
     setSecondsLeft(240);
     setVotes({});
-    setLocalVoterIdx(0);
     setResultTitle('');
     setResultSummary('');
 
@@ -294,7 +311,8 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
         resultSummary: '',
       });
     } else {
-      setPhase('REVEAL');
+      // Regola 1 Telefono = 1 Giocatore: vai subito alla fase DISCUSS mostrando solo la tua pergamena
+      setPhase('DISCUSS');
     }
   };
 
@@ -437,15 +455,24 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
       return;
     }
 
-    const voter = players[localVoterIdx];
-    const nextVotes = { ...votes, [voter.id]: suspectedId };
+    // Modalità 1 Telefono = 1 Giocatore Umano vs Automa CPU:
+    // Il proprietario del telefono esprime il suo singolo voto, gli Automa CPU votano in automatico.
+    const humanId = myPlayer?.id || players[0]?.id || 'p1';
+    const nextVotes: Record<string, string> = { ...votes, [humanId]: suspectedId };
+    players.forEach((p, idx) => {
+      if (p.id === humanId) return;
+      const candidates = players.filter((c) => c.id !== p.id);
+      if (candidates.length === 0) return;
+      // Determinismo aritmetico: i cittadini CPU hanno buona probabilità di sospettare l'infiltrato
+      const botIsInf = p.id === infiltratorUid;
+      if (!botIsInf && idx % 2 === 0 && infiltratorUid) {
+        nextVotes[p.id] = infiltratorUid;
+      } else {
+        nextVotes[p.id] = candidates[(idx + secretSalt.length) % candidates.length].id;
+      }
+    });
     setVotes(nextVotes);
-
-    if (localVoterIdx + 1 < players.length) {
-      setLocalVoterIdx(localVoterIdx + 1);
-    } else {
-      await resolveVotesManualOrLocal(nextVotes);
-    }
+    await resolveVotesManualOrLocal(nextVotes);
   };
 
   const handleInfiltratorLocationGuess = async (guessedLocation: string) => {
@@ -507,39 +534,40 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   };
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <div className="max-w-[1160px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-5">
       {/* Top Game HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-4">
+      <div className="flex items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             onClick={onBackToLobby}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="Torna al Salotto"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Torna al Salotto</span>
+            <span className="hidden sm:inline">Torna al Salotto</span>
           </button>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-stone-100">
-                Maschera Veneziana · Ruoli Segreti
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-base sm:text-2xl font-display font-bold text-stone-100 truncate">
+                Maschera Veneziana
               </h1>
               {isOnline && (
-                <span className="inline-flex items-center gap-1 text-xs font-mono-num text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" />
-                  Live {onlineRoom?.roomId}
+                <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-mono-num text-emerald-400 shrink-0">
+                  <Wifi className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span className="hidden sm:inline">Live </span>{onlineRoom?.roomId}
                 </span>
               )}
             </div>
-            <p className="text-xs text-stone-400 mt-0.5">
+            <p className="hidden sm:block text-xs text-stone-400 mt-0.5">
               {players.length} Invitati · Ogni telefono legge solo la propria pergamena · 1 Infiltrato Mascherato
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="p-2 rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva suoni' : 'Disattiva suoni'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -548,26 +576,27 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
           {isHost && phase !== 'SETUP' && (
             <button
               onClick={startNewMasquerade}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              aria-label="Nuovo Ballo"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Nuovo Ballo</span>
+              <span className="hidden sm:inline">Nuovo Ballo</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Per-Phone Identity Bar in Online Mode */}
-      {isOnline && myPlayer && phase !== 'SETUP' && (
+      {/* Per-Phone Identity Bar (1 Singolo Giocatore per Telefono) */}
+      {myPlayer && phase !== 'SETUP' && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#161c18] border border-stone-800 text-xs">
           <div className="flex flex-wrap items-center gap-2.5 text-stone-200">
             <span className="font-semibold text-stone-100">
-              Il tuo telefono: {myPlayer.name}
+              Questo Telefono: {myPlayer.name}
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="text-amber-300">
-              {onlineMyCard
-                ? 'Pergamena privata ricevuta (visibile solo sul tuo schermo)'
+              {mySecretCard
+                ? 'Pergamena privata sigillata (visibile solo sul tuo schermo)'
                 : 'In attesa della tua pergamena segreta...'}
             </span>
           </div>
@@ -583,20 +612,20 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
 
       {/* PHASE 1: SETUP */}
       {phase === 'SETUP' && (
-        <div className="rounded-2xl wood-walnut-frame p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="max-w-2xl space-y-2.5">
-              <div className="text-xs font-mono-num font-bold text-amber-400">
+        <div className="rounded-2xl wood-walnut-frame p-4 sm:p-8 space-y-4 sm:space-y-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="max-w-2xl space-y-2">
+              <div className="text-[11px] sm:text-xs font-mono-num font-bold text-amber-400">
                 PERGAMENE SEGRETE &amp; DEDUZIONE SOCIALE
               </div>
-              <h2 className="text-2xl sm:text-3xl font-display font-bold text-stone-100">
+              <h2 className="text-xl sm:text-3xl font-display font-bold text-stone-100">
                 Chi nasconde la Maschera dell&apos;Infiltrato?
               </h2>
-              <p className="text-sm text-stone-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
                 Ogni invitato riceve sul proprio telefono una pergamena dorata con il nome di un celebre <strong>luogo veneziano</strong> e il proprio ruolo a corte, tranne un giocatore sorteggiato in segreto: la <strong>Maschera Infiltrata</strong>. Ponete domande sottili a turno: i cittadini devono smascherare l&apos;infiltrato al voto del Consiglio!
               </p>
             </div>
-            <div className="shrink-0">
+            <div className="hidden sm:block shrink-0">
               <VenetianMaskEmblemSvg />
             </div>
           </div>
@@ -607,22 +636,10 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {VENETIAN_LOCATIONS.map((loc) => (
-                  <div
-                    key={loc.name}
-                    className="p-3.5 rounded-lg parchment-surface text-xs"
-                  >
-                    <div className="font-display font-bold text-amber-200 text-sm">{loc.name}</div>
-                    <div className="text-stone-400 mt-0.5 text-[11px]">{loc.hint}</div>
-                  </div>
-                ))}
-              </div>
-
               {isHost ? (
                 <button
                   onClick={startNewMasquerade}
-                  className="px-6 py-3.5 rounded-lg brass-plaque font-bold text-sm transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[48px] px-6 py-3.5 rounded-lg brass-plaque font-bold text-sm transition-all active:scale-[0.98] cursor-pointer"
                 >
                   Sigilla e Distribuisci le Maschere ({players.length} Invitati)
                 </button>
@@ -631,104 +648,43 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                   In attesa che il Doge organizzatore (<strong>{onlineRoom?.hostName}</strong>) distribuisca le pergamene segrete sui telefoni...
                 </div>
               )}
+
+              <MobileCollapsible
+                title="8 Luoghi Possibili della Serenissima"
+                summary="Palazzo Ducale, Caffè Florian, La Fenice… · Tocca per sfogliare"
+                icon={<MapPin className="w-4 h-4 text-amber-400" />}
+                defaultOpen={false}
+                alwaysOpenOn="md"
+                className="rounded-xl bg-[#14100d]/70 border border-stone-800"
+                bodyClassName="px-3 pb-3.5 sm:px-4 sm:pb-4"
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 pt-1">
+                  {VENETIAN_LOCATIONS.map((loc) => (
+                    <div
+                      key={loc.name}
+                      className="p-2.5 sm:p-3.5 rounded-lg parchment-surface text-xs"
+                    >
+                      <div className="font-display font-bold text-amber-200 text-xs sm:text-sm">
+                        {loc.name}
+                      </div>
+                      <div className="text-stone-400 mt-0.5 text-[11px] leading-snug">
+                        {loc.hint}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </MobileCollapsible>
             </div>
           )}
         </div>
       )}
 
-      {/* PHASE 2: LOCAL PASS-THE-PHONE SECRET REVEAL */}
-      {phase === 'REVEAL' && !isOnline && (
-        <div className="max-w-lg mx-auto rounded-2xl wood-walnut-frame p-6 sm:p-8 text-center space-y-5">
-          <div className="text-xs font-mono-num text-amber-400 font-bold">
-            PERGAMENA SEGRETA {revealIndex + 1} DI {players.length}
-          </div>
-          <VenetianMaskEmblemSvg />
-          <h2 className="text-2xl font-display font-bold text-stone-100">
-            Passa il dispositivo a {players[revealIndex]?.name}
-          </h2>
-
-          {!isPeekingLocal ? (
-            <div className="space-y-4 pt-2">
-              <p className="text-xs text-stone-400">
-                Assicurati che nessun altro invitato stia sbirciando lo schermo prima di rompere il sigillo.
-              </p>
-              <button
-                onClick={() => {
-                  tabletopSound.playCardFlip();
-                  setIsPeekingLocal(true);
-                }}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl brass-plaque font-bold text-sm cursor-pointer"
-              >
-                <Eye className="w-4 h-4" />
-                <span>Rompi il Sigillo e Leggi la Pergamena</span>
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-5 pt-2">
-              {(() => {
-                const card = localSecrets[players[revealIndex]?.id];
-                if (!card) return null;
-                return (
-                  <div
-                    className={`p-6 rounded-xl border-2 text-left space-y-3 animate-card-reveal relative overflow-hidden ${
-                      card.isInfiltrator
-                        ? 'bg-gradient-to-br from-red-950/90 to-stone-950 border-red-500/80'
-                        : 'parchment-surface border-amber-400/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono-num uppercase font-bold text-amber-300">
-                        {card.isInfiltrator ? 'SIGILLO CREMISI · INFILTRATO' : 'SIGILLO DEL DOGE · CITTADINO'}
-                      </span>
-                      <span className="w-7 h-7 rounded-full bg-red-800 border-2 border-amber-300/70 shadow flex items-center justify-center text-[10px] font-display font-bold text-amber-200">
-                        SV
-                      </span>
-                    </div>
-                    <div className="text-2xl font-display font-bold text-white">
-                      {card.isInfiltrator ? 'Sei la Maschera Infiltrata!' : `Luogo: ${card.locationName}`}
-                    </div>
-                    <div className="text-sm text-amber-200">
-                      Ruolo a Corte: <strong>{card.roleTitle}</strong>
-                    </div>
-                    <p className="text-xs text-stone-300 pt-1 leading-relaxed">
-                      {card.isInfiltrator
-                        ? 'Non conosci il luogo del ballo. Ascolta gli altri invitati, rispondi senza tradirti e cerca di dedurre dove vi trovate!'
-                        : 'Poni domande sottili per smascherare chi non conosce questo palazzo, senza regalarne il nome all’infiltrato.'}
-                    </p>
-                  </div>
-                );
-              })()}
-
-              <button
-                onClick={() => {
-                  tabletopSound.playCardFlip();
-                  setIsPeekingLocal(false);
-                  if (revealIndex + 1 < players.length) {
-                    setRevealIndex(revealIndex + 1);
-                  } else {
-                    setPhase('DISCUSS');
-                  }
-                }}
-                className="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 font-semibold text-xs cursor-pointer"
-              >
-                <EyeOff className="w-4 h-4" />
-                <span>
-                  {revealIndex + 1 < players.length
-                    ? 'Richiudi Pergamena e Passa al Prossimo'
-                    : 'Richiudi Pergamena e Apri il Ballo'}
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* PHASE 3: DISCUSSION & INTERROGATION */}
+      {/* PHASE 3: DISCUSSION & INTERROGATION (1 Giocatore per Telefono) */}
       {phase === 'DISCUSS' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Online Phone Private Card Drawer */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-xl wood-walnut-frame p-5 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          {/* Phone Private Card Drawer */}
+          <div className="lg:col-span-5 space-y-3 sm:space-y-4">
+            <div className="rounded-xl wood-walnut-frame p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-display font-semibold text-stone-100">
                   Clessidra del Consiglio
@@ -739,37 +695,37 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                 </span>
               </div>
 
-              {/* Online Private Secret Card Viewer */}
-              {isOnline && onlineMyCard && (
+              {/* Personal Phone Secret Scroll Viewer (Strictly only myPlayer's card) */}
+              {mySecretCard && (
                 <div className="pt-3 border-t border-stone-800 space-y-3">
                   <button
                     onClick={() => {
                       tabletopSound.playCardFlip();
-                      setIsPeekingOnline((v) => !v);
+                      setIsPeekingMyScroll((v) => !v);
                     }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-stone-900 border border-amber-500/50 text-xs font-semibold text-amber-300 cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 min-h-[46px] py-2.5 px-4 rounded-lg bg-stone-900 border border-amber-500/60 text-xs font-semibold text-amber-300 active:scale-[0.98] transition-transform cursor-pointer"
                   >
-                    {isPeekingOnline ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {isPeekingMyScroll ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     <span>
-                      {isPeekingOnline ? 'Riponi la Mia Pergamena Segreta' : 'Apri la Mia Pergamena Segreta'}
+                      {isPeekingMyScroll ? 'Riponi la Mia Pergamena Segreta' : 'Apri la Mia Pergamena Segreta'}
                     </span>
                   </button>
-                  {isPeekingOnline && (
+                  {isPeekingMyScroll && (
                     <div
                       className={`p-4 rounded-lg border-2 text-xs space-y-2 animate-card-reveal ${
-                        onlineMyCard.isInfiltrator
+                        mySecretCard.isInfiltrator
                           ? 'bg-red-950/60 border-red-500/70 text-red-100'
                           : 'parchment-surface border-amber-400/70 text-amber-100'
                       }`}
                     >
-                      <VenetianMaskEmblemSvg isInfiltrator={onlineMyCard.isInfiltrator} />
+                      <VenetianMaskEmblemSvg isInfiltrator={mySecretCard.isInfiltrator} />
                       <div className="font-display font-bold text-base text-center">
-                        {onlineMyCard.isInfiltrator
+                        {mySecretCard.isInfiltrator
                           ? 'Sei la Maschera Infiltrata!'
-                          : `Luogo: ${onlineMyCard.locationName}`}
+                          : `Luogo: ${mySecretCard.locationName}`}
                       </div>
                       <div className="text-center">
-                        Ruolo: <strong>{onlineMyCard.roleTitle}</strong>
+                        Ruolo: <strong>{mySecretCard.roleTitle}</strong>
                       </div>
                     </div>
                   )}
@@ -777,17 +733,17 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
               )}
 
               {/* Suggested Question Card */}
-              <div className="p-4 rounded-lg parchment-surface space-y-2">
+              <div className="p-3.5 sm:p-4 rounded-lg parchment-surface space-y-2">
                 <div className="flex items-center justify-between text-xs text-amber-400">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <HelpCircle className="w-3.5 h-3.5" />
-                    Domanda del Salotto Veneziano
+                    Domanda del Salotto
                   </span>
                   <button
                     onClick={() => setQuestionIdx((i) => (i + 1) % ICEBREAKER_QUESTIONS.length)}
-                    className="underline text-stone-300 hover:text-amber-300 cursor-pointer"
+                    className="underline text-stone-300 hover:text-amber-300 py-1 cursor-pointer"
                   >
-                    Cambia domanda
+                    Cambia
                   </button>
                 </div>
                 <p className="text-sm text-stone-100 italic leading-relaxed">
@@ -795,7 +751,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2.5 pt-2">
+              <div className="flex flex-col gap-2.5 pt-1">
                 {(isHost || !isOnline) ? (
                   <button
                     onClick={() => {
@@ -816,7 +772,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                         });
                       }
                     }}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg brass-plaque font-bold text-xs transition-all cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 min-h-[46px] py-3 px-4 rounded-lg brass-plaque font-bold text-xs transition-all active:scale-[0.98] cursor-pointer"
                   >
                     <Vote className="w-4 h-4" />
                     <span>Convoca il Voto del Consiglio</span>
@@ -827,11 +783,11 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                   </div>
                 )}
 
-                {/* Online: ONLY the Infiltrator's own phone sees the location-guess coup button! */}
-                {(!isOnline || onlineMyCard?.isInfiltrator) && (
+                {/* ONLY if this phone's owner is the Infiltrator do they see the location-guess coup button! */}
+                {mySecretCard?.isInfiltrator && (
                   <button
                     onClick={() => setShowGuessLocationModal(true)}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-red-950/60 hover:bg-red-900/75 border border-red-600/60 text-red-200 font-semibold text-xs transition-colors cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 min-h-[46px] py-2.5 px-4 rounded-lg bg-red-950/60 hover:bg-red-900/75 border border-red-600/60 text-red-200 font-semibold text-xs transition-colors active:scale-[0.98] cursor-pointer"
                   >
                     <MapPin className="w-4 h-4" />
                     <span>Colpo di Scena Infiltrato: Svela il Luogo!</span>
@@ -841,28 +797,35 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
             </div>
           </div>
 
-          {/* All Possible Locations Reference Sheet */}
-          <div className="lg:col-span-7 rounded-xl wood-walnut-frame p-5 space-y-4">
-            <div>
-              <h2 className="text-base font-display font-semibold text-stone-100">
-                Atlante degli 8 Luoghi della Serenissima
-              </h2>
-              <p className="text-xs text-stone-400">
-                Consultabile da tutti gli invitati durante l&apos;interrogatorio per calibrare indizi e bluff.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* All Possible Locations Reference Sheet (Expandable on mobile) */}
+          <MobileCollapsible
+            title="Atlante degli 8 Luoghi della Serenissima"
+            summary="8 palazzi veneziani · Tocca per consultare durante l'interrogatorio"
+            icon={<MapPin className="w-4 h-4 text-amber-400" />}
+            defaultOpen={false}
+            alwaysOpenOn="lg"
+            className="lg:col-span-7 rounded-xl wood-walnut-frame"
+            bodyClassName="px-3.5 pb-4 sm:px-5 sm:pb-5 space-y-3"
+          >
+            <p className="text-xs text-stone-400">
+              Consultabile da tutti gli invitati durante l&apos;interrogatorio per calibrare indizi e bluff.
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               {VENETIAN_LOCATIONS.map((loc) => (
                 <div
                   key={loc.name}
-                  className="p-3.5 rounded-lg parchment-surface space-y-1"
+                  className="p-2.5 sm:p-3.5 rounded-lg parchment-surface space-y-1"
                 >
-                  <div className="text-sm font-display font-bold text-amber-200">{loc.name}</div>
-                  <div className="text-xs text-stone-300">{loc.hint}</div>
+                  <div className="text-xs sm:text-sm font-display font-bold text-amber-200">
+                    {loc.name}
+                  </div>
+                  <div className="text-[11px] sm:text-xs text-stone-300 leading-snug">
+                    {loc.hint}
+                  </div>
                 </div>
               ))}
             </div>
-          </div>
+          </MobileCollapsible>
         </div>
       )}
 
@@ -874,9 +837,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
               SCRUTINIO SEGRETO DEL CONSIGLIO ({Object.keys(votes).length}/{players.length} voti)
             </div>
             <h2 className="text-2xl font-display font-bold text-stone-100">
-              {isOnline
-                ? 'Vota dal tuo telefono: chi è la Maschera Infiltrata?'
-                : `Voto di ${players[localVoterIdx]?.name}: chi è l'Infiltrato?`}
+              Vota dal tuo telefono ({myPlayer?.name}): chi è la Maschera Infiltrata?
             </h2>
           </div>
 
@@ -895,12 +856,12 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               {players.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => void handleCastVote(p.id)}
-                  className="flex items-center justify-between p-4 rounded-xl parchment-surface hover:border-amber-400 text-left transition-all cursor-pointer"
+                  className="flex items-center justify-between min-h-[52px] p-3.5 sm:p-4 rounded-xl parchment-surface hover:border-amber-400 active:scale-[0.98] text-left transition-all cursor-pointer"
                 >
                   <span className="font-semibold text-stone-100 text-sm">
                     {p.name}
