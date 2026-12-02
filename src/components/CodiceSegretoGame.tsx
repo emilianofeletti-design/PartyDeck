@@ -79,17 +79,24 @@ const ITALIAN_WORD_BANK = [
   'VETRO', 'FERRO', 'RAME', 'MARMO', 'PIUMA', 'INCHIOSTRO', 'SIGILLO', 'LETTERA', 'TAPPETO',
 ];
 
-function createFreshBoard(): WordCard[] {
-  const shuffledWords = [...ITALIAN_WORD_BANK]
-    .sort(() => Math.random() - 0.5)
-    .slice(0, 25);
+function fisherYatesShuffle<T>(arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
-  const roles: CardRole[] = ([
+function createFreshBoard(): WordCard[] {
+  const shuffledWords = fisherYatesShuffle(ITALIAN_WORD_BANK).slice(0, 25);
+
+  const roles = fisherYatesShuffle<CardRole>([
     ...Array<CardRole>(9).fill('RED'),
     ...Array<CardRole>(8).fill('BLUE'),
     ...Array<CardRole>(7).fill('NEUTRAL'),
-    'ASSASSIN' as CardRole,
-  ] as CardRole[]).sort(() => Math.random() - 0.5);
+    'ASSASSIN',
+  ]);
 
   return shuffledWords.map((word, idx) => ({
     word,
@@ -124,6 +131,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
   const [muted, setMuted] = useState<boolean>(() => tabletopSound.isMuted());
   const [compactMobileGrid, setCompactMobileGrid] = useState<boolean>(false);
   const [cluePopupOpen, setCluePopupOpen] = useState<boolean>(false);
+  const [clueError, setClueError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>(
     'Turno Squadra Rossa: il Capospia fornisce un indizio di una parola + numero.'
   );
@@ -132,27 +140,40 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     return tabletopSound.subscribe(setMuted);
   }, []);
 
+  // Regola 1 Telefono = 1 Singolo Giocatore Umano
+  const myPhonePlayerId = useMemo(() => {
+    if (isOnline && currentUid) return currentUid;
+    const firstHuman = players.find((p) => !p.isBot);
+    return firstHuman?.id ?? players[0]?.id ?? null;
+  }, [isOnline, currentUid, players]);
+
   const { redTeam, blueTeam } = useMemo(() => {
     const red: TablePlayer[] = [];
     const blue: TablePlayer[] = [];
     players.forEach((p, idx) => {
-      if (idx % 2 === 0) red.push(p);
-      else blue.push(p);
+      const normalized = isOnline ? p : { ...p, isBot: p.id !== myPhonePlayerId };
+      if (!isOnline && normalized.id === myPhonePlayerId) {
+        red.push(normalized);
+      } else if (idx % 2 === 0) {
+        red.push(normalized);
+      } else {
+        blue.push(normalized);
+      }
     });
     return { redTeam: red, blueTeam: blue };
-  }, [players]);
+  }, [players, isOnline, myPhonePlayerId]);
 
   const myPlayer = useMemo(
-    () => (currentUid ? players.find((p) => p.id === currentUid) || null : null),
-    [players, currentUid]
+    () => (myPhonePlayerId ? players.find((p) => p.id === myPhonePlayerId) || null : null),
+    [players, myPhonePlayerId]
   );
 
   const myTeam: TeamSide | null = useMemo(() => {
-    if (!isOnline || !currentUid) return null;
-    if (redTeam.some((p) => p.id === currentUid)) return 'RED';
-    if (blueTeam.some((p) => p.id === currentUid)) return 'BLUE';
-    return null;
-  }, [isOnline, currentUid, redTeam, blueTeam]);
+    if (!myPhonePlayerId) return null;
+    if (redTeam.some((p) => p.id === myPhonePlayerId)) return 'RED';
+    if (blueTeam.some((p) => p.id === myPhonePlayerId)) return 'BLUE';
+    return 'RED';
+  }, [myPhonePlayerId, redTeam, blueTeam]);
 
   const myTeamSpymasterUid = myTeam === 'RED' ? redSpymasterUid : myTeam === 'BLUE' ? blueSpymasterUid : null;
   const amIOnlineSpymaster = Boolean(
@@ -165,21 +186,25 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
   // Online: ONLY the claimed Capospia sees the secret color key on their phone!
   const isSpymasterView = isOnline ? amIOnlineSpymaster : localSpymasterView;
 
-  const isMyTeamsTurn = !isOnline || myTeam === activeTeam;
+  const isMyTeamsTurn = myTeam === activeTeam;
   const myTeamSize = myTeam === 'RED' ? redTeam.length : myTeam === 'BLUE' ? blueTeam.length : 0;
 
-  // Online: operatives tap cards on their team's turn (if team has only 1 player, allow them to play too)
+  // Operatives tap cards on their own team's turn ONLY (in local mode, Blue team is played by CPU!)
   const canTapCardsNow = Boolean(
     !winnerTeam &&
-      (!isOnline || (isMyTeamsTurn && (!amIOnlineSpymaster || myTeamSize <= 1)))
+      isMyTeamsTurn &&
+      (!isOnline || !amIOnlineSpymaster || myTeamSize <= 1) &&
+      (isOnline || !localSpymasterView)
   );
 
-  // Online: only the active team's Capospia (or active team if unclaimed) can send clues
+  // Only the active team's Capospia (or local player on Red turn) can send clues
   const canSendClueNow = Boolean(
     !winnerTeam &&
+      isMyTeamsTurn &&
       (!isOnline ||
-        (isMyTeamsTurn &&
-          (amIOnlineSpymaster || (myTeam === 'RED' && !redSpymasterUid) || (myTeam === 'BLUE' && !blueSpymasterUid))))
+        amIOnlineSpymaster ||
+        (myTeam === 'RED' && !redSpymasterUid) ||
+        (myTeam === 'BLUE' && !blueSpymasterUid))
   );
 
   const commitState = useCallback(
@@ -294,6 +319,16 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     const cleaned = clueWord.trim().toUpperCase().split(/\s+/)[0];
     if (!cleaned || winnerTeam || !canSendClueNow) return;
 
+    // Regola ufficiale: l'indizio non può coincidere con nessun fascicolo coperto sul tavolo
+    const collidesWithBoard = board.some(
+      (c) => !c.revealed && (c.word === cleaned || c.word.includes(cleaned) || cleaned.includes(c.word))
+    );
+    if (collidesWithBoard) {
+      setClueError('Parola non ammessa: è già presente nei fascicoli coperti sul tavolo!');
+      return;
+    }
+
+    setClueError('');
     tabletopSound.playTokenPlace();
     const entry: ClueEntry = {
       team: activeTeam,
@@ -425,15 +460,102 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
     }
   };
 
+  // --- MOTORE LOCALE 1 TELEFONO = 1 GIOCATORE: Capospia CPU Rosso + Squadra Avversaria Blu CPU ---
+  useEffect(() => {
+    if (isOnline || winnerTeam) return;
+
+    // 1. All'inizio del turno Rosso (quando il giocatore è Agente Operativo), il Capospia CPU Rosso invia automaticamente un indizio se manca
+    if (activeTeam === 'RED' && !localSpymasterView) {
+      const latestIsRed = clues.length > 0 && clues[0].team === 'RED';
+      if (!latestIsRed) {
+        const timer = window.setTimeout(() => {
+          const auto = computeDeterministicSpymasterClue(board, 'RED');
+          tabletopSound.playTokenPlace();
+          const entry: ClueEntry = {
+            team: 'RED',
+            word: auto.clueWord,
+            count: auto.count,
+            by: 'Capospia CPU Rosso',
+          };
+          setClues((prev) => [entry, ...prev].slice(0, 12));
+          setStatusMessage(
+            `Capospia CPU Rosso trasmette "${auto.clueWord}" ×${auto.count}. Tocca i fascicoli della tua squadra!`
+          );
+        }, 650);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
+
+    // 2. Turno della Squadra Blu (CPU): trasmette un indizio deterministico e rivela 1-2 fascicoli con passo realistico
+    if (activeTeam === 'BLUE') {
+      const timer = window.setTimeout(() => {
+        const auto = computeDeterministicSpymasterClue(board, 'BLUE');
+        const unrevealedBlue = board
+          .map((c, i) => ({ c, i }))
+          .filter(({ c }) => !c.revealed && c.role === 'BLUE');
+        const unrevealedNeutral = board
+          .map((c, i) => ({ c, i }))
+          .filter(({ c }) => !c.revealed && c.role === 'NEUTRAL');
+
+        const picks: number[] = [];
+        const matchedIdx = auto.matchedWords
+          .map((w) => board.findIndex((c) => c.word === w && !c.revealed))
+          .filter((idx) => idx >= 0);
+
+        // Il team Blu CPU indovina 1-2 carte collegate (con una piccola probabilità di toccare un civile neutrale)
+        if (matchedIdx.length > 0) {
+          picks.push(matchedIdx[0]);
+          if (matchedIdx.length >= 2 && Math.random() < 0.55) {
+            picks.push(matchedIdx[1]);
+          } else if (unrevealedNeutral.length > 0 && Math.random() < 0.28) {
+            picks.push(unrevealedNeutral[Math.floor(Math.random() * unrevealedNeutral.length)].i);
+          }
+        } else if (unrevealedBlue.length > 0) {
+          picks.push(unrevealedBlue[0].i);
+        }
+
+        const nextBoard = board.map((c, i) => (picks.includes(i) ? { ...c, revealed: true } : c));
+        const pickedWords = picks.map((i) => board[i].word).join(', ');
+        const remBlueAfter = nextBoard.filter((c) => c.role === 'BLUE' && !c.revealed).length;
+
+        const entry: ClueEntry = {
+          team: 'BLUE',
+          word: auto.clueWord,
+          count: auto.count,
+          by: 'Capospia CPU Blu',
+        };
+        setClues((prev) => [entry, ...prev].slice(0, 12));
+        setBoard(nextBoard);
+        tabletopSound.playCardFlip();
+
+        if (remBlueAfter === 0) {
+          tabletopSound.playPrizeFanfare();
+          setWinnerTeam('BLUE');
+          const reason = 'La Squadra Blu (CPU) ha contattato tutti gli 8 agenti segreti!';
+          setWinReason(reason);
+          setStatusMessage(reason);
+          if (blueTeam[0]) onRecordWin(blueTeam[0].id);
+        } else {
+          setActiveTeam('RED');
+          setStatusMessage(
+            `Squadra Blu (CPU) su "${auto.clueWord}" ×${auto.count} rivela: ${pickedWords || 'nessuna carta'}. Tocca di nuovo alla Squadra Rossa!`
+          );
+        }
+      }, 1150);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOnline, winnerTeam, activeTeam, localSpymasterView, clues, board, blueTeam, onRecordWin]);
+
   return (
-    <div className="max-w-[1360px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-5">
+    <div className="max-w-[1360px] mx-auto px-2 sm:px-6 py-2 sm:py-6 space-y-2.5 sm:space-y-5">
       {/* Top Game HUD */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
-        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-4 min-w-0">
-          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-4 pb-2.5 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
               onClick={onBackToLobby}
-              className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               aria-label="Torna al Salotto"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -459,7 +581,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
 
           <button
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="sm:hidden w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 shrink-0 cursor-pointer"
+            className="sm:hidden w-9 h-9 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 shrink-0 cursor-pointer"
             aria-label={muted ? 'Attiva suoni' : 'Disattiva suoni'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -472,13 +594,13 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             canClaimSpymasterOnline ? (
               <button
                 onClick={() => setConfirmSpymasterModal(true)}
-                className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-amber-500/70 text-amber-300 hover:bg-amber-500/15 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-amber-500/70 text-amber-300 hover:bg-amber-500/15 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <KeyRound className="w-4 h-4" />
                 <span>Capospia {myTeam === 'RED' ? 'Rosso' : 'Blu'}</span>
               </button>
             ) : amIOnlineSpymaster ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg brass-plaque text-xs font-bold whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-lg brass-plaque text-xs font-bold whitespace-nowrap shrink-0">
                 <Eye className="w-3.5 h-3.5" />
                 <span>Chiave Attiva</span>
               </span>
@@ -492,7 +614,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                   setConfirmSpymasterModal(true);
                 }
               }}
-              className={`flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 localSpymasterView
                   ? 'brass-plaque font-bold'
                   : 'bg-stone-900 border-stone-700 text-amber-300 hover:border-amber-500'
@@ -506,7 +628,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           <button
             onClick={handlePassTurn}
             disabled={Boolean(winnerTeam) || !isMyTeamsTurn}
-            className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SkipForward className="w-3.5 h-3.5" />
             <span>Passa</span>
@@ -523,7 +645,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           {isHost && (
             <button
               onClick={resetGame}
-              className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Nuovi Dossier</span>
@@ -532,10 +654,10 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
         </div>
       </div>
 
-      {/* Per-Phone Identity & Turn Status Bar in Online Mode */}
-      {isOnline && myPlayer && myTeam && (
+      {/* Per-Phone Identity & Turn Status Bar (1 Telefono = 1 Giocatore — Online e Locale) */}
+      {myPlayer && myTeam && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl border text-[11px] sm:text-xs ${
             isMyTeamsTurn && !winnerTeam
               ? myTeam === 'RED'
                 ? 'bg-red-950/45 border-red-500/70 text-red-100'
@@ -543,32 +665,32 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               : 'bg-[#161c18] border-stone-800 text-stone-300'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                 myTeam === 'RED' ? 'bg-red-500' : 'bg-blue-500'
               }`}
             />
             <span className="font-semibold text-stone-100">
-              Il tuo telefono: {myPlayer.name}
+              {myPlayer.name} <span className="hidden sm:inline">(Questo Telefono)</span>
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className={myTeam === 'RED' ? 'text-red-300 font-semibold' : 'text-blue-300 font-semibold'}>
-              Squadra {myTeam === 'RED' ? 'Rossa' : 'Blu'}
+              Sq. {myTeam === 'RED' ? 'Rossa' : 'Blu'}
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="text-amber-300 font-medium">
-              {amIOnlineSpymaster ? 'Capospia (vedi i colori segreti)' : 'Agente Operativo (tocchi i fascicoli)'}
+              {isSpymasterView ? 'Capospia' : 'Operativo'}
             </span>
           </div>
-          <div className="font-mono-num font-bold text-xs">
+          <div className="font-mono-num font-bold text-[11px] sm:text-xs">
             {winnerTeam
-              ? `Vince la Squadra ${winnerTeam === 'RED' ? 'Rossa' : 'Blu'}`
+              ? `Vince Sq. ${winnerTeam === 'RED' ? 'Rossa' : 'Blu'}`
               : isMyTeamsTurn
-              ? amIOnlineSpymaster
-                ? 'TOCCA A TE: INVIA L’INDIZIO'
-                : 'TOCCA ALLA TUA SQUADRA: TOCCA I FASCICOLI'
-              : `In attesa della Squadra ${activeTeam === 'RED' ? 'Rossa' : 'Blu'}...`}
+              ? isSpymasterView
+                ? 'INVIA L’INDIZIO'
+                : 'TOCCA I FASCICOLI'
+              : `Turno Sq. ${activeTeam === 'RED' ? 'Rossa' : 'Blu'}${!isOnline ? ' (CPU)' : ''}`}
           </div>
         </div>
       )}
@@ -576,7 +698,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
       {/* Team Scoreboard & Active Turn Banner: 2-col compact on mobile, 12-col on desktop */}
       <div className="grid grid-cols-2 md:grid-cols-12 gap-2 sm:gap-4">
         <div
-          className={`md:col-span-4 p-2.5 sm:p-4 rounded-xl border transition-all ${
+          className={`md:col-span-4 px-2.5 py-2 sm:p-4 rounded-xl border transition-all ${
             activeTeam === 'RED' && !winnerTeam
               ? 'bg-red-950/55 border-red-400 shadow-[0_0_20px_rgba(239,68,68,0.2)]'
               : 'wood-walnut-frame'
@@ -591,7 +713,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               <span className="hidden sm:inline text-xs font-normal"> rim.</span>
             </span>
           </div>
-          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 sm:mt-1 truncate">
+          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 truncate">
             {redTeam.length > 0 ? redTeam.map((p) => p.name).join(', ') : 'Operativi Rossi'}
           </div>
           {isOnline && (
@@ -602,7 +724,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
         </div>
 
         <div
-          className={`md:col-span-4 md:order-3 p-2.5 sm:p-4 rounded-xl border transition-all ${
+          className={`md:col-span-4 md:order-3 px-2.5 py-2 sm:p-4 rounded-xl border transition-all ${
             activeTeam === 'BLUE' && !winnerTeam
               ? 'bg-blue-950/55 border-blue-400 shadow-[0_0_20px_rgba(59,130,246,0.2)]'
               : 'wood-walnut-frame'
@@ -617,7 +739,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
               <span className="hidden sm:inline text-xs font-normal"> rim.</span>
             </span>
           </div>
-          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 sm:mt-1 truncate">
+          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 truncate">
             {blueTeam.length > 0 ? blueTeam.map((p) => p.name).join(', ') : 'Operativi Blu'}
           </div>
           {isOnline && (
@@ -627,16 +749,16 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           )}
         </div>
 
-        <div className="col-span-2 md:col-span-4 md:order-2 p-2.5 sm:p-4 rounded-xl wood-walnut-frame flex flex-col justify-center text-center">
+        <div className="col-span-2 md:col-span-4 md:order-2 px-2.5 py-2 sm:p-4 rounded-xl wood-walnut-frame flex flex-col justify-center text-center">
           <div className="text-[11px] sm:text-xs font-mono-num font-bold text-amber-400">
             TURNO: {activeTeam === 'RED' ? 'SQUADRA ROSSA' : 'SQUADRA BLU'}
           </div>
-          <div className="text-xs text-stone-200 mt-0.5 sm:mt-1 leading-snug">{statusMessage}</div>
+          <div className="text-[11px] sm:text-xs text-stone-200 mt-0.5 leading-snug">{statusMessage}</div>
         </div>
       </div>
 
       {/* Main Split: 5x5 Dossier Grid on Baize Felt (8 cols) + Spymaster Clue Panel (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 sm:gap-6 items-start">
         {/* 5x5 Tactile Dossier Grid with Active Clue Strip & Mobile 3-col / 5x5 Toggle */}
         <div className="xl:col-span-8 rounded-xl wood-walnut-frame p-1.5 sm:p-4 space-y-1.5 sm:space-y-3">
           {/* Compact Top Strip inside Board Frame: Latest Clue + Mobile Grid Density Toggle */}
@@ -723,7 +845,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                   disabled={card.revealed || !canTapCardsNow}
                   onClick={() => handleRevealCard(idx)}
                   className={`relative ${
-                    compactMobileGrid ? 'min-h-[58px] p-1' : 'min-h-[70px] p-1.5'
+                    compactMobileGrid ? 'min-h-[56px] p-1' : 'min-h-[66px] p-1.5'
                   } sm:min-h-[102px] sm:p-2.5 rounded-lg sm:rounded-xl border-2 flex flex-col justify-between text-center transition-all active:scale-95 cursor-pointer disabled:cursor-default overflow-hidden ${cardClass}`}
                 >
                   <div
@@ -772,17 +894,18 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           </div>
         </div>
 
-        {/* Right Sidebar: Spymaster Clue Console & Clue History (Popup dock on mobile, inline on xl) */}
-        <div className="xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 sm:gap-3.5 xl:space-y-4">
+        {/* Right Sidebar: Spymaster Clue Console & Clue History (2-col Thumb-Zone Dock on mobile, inline on xl) */}
+        <div className="xl:col-span-4 grid grid-cols-2 xl:grid-cols-1 gap-2 sm:gap-3.5 xl:space-y-4">
           <MobileCollapsible
-            title="Trasmetti Indizio del Capospia"
+            title="Trasmetti Indizio"
             summary={
               canSendClueNow
-                ? 'Tocca per scrivere parola + numero'
-                : `Riservato al Capospia ${activeTeam === 'RED' ? 'Rosso' : 'Blu'}`
+                ? 'Scrivi parola + numero'
+                : `Capospia ${activeTeam === 'RED' ? 'Rosso' : 'Blu'}`
             }
             icon={<Send className="w-4 h-4 text-amber-400" />}
             triggerLabel="Indizio"
+            compactMobileTrigger
             open={cluePopupOpen}
             onOpenChange={setCluePopupOpen}
             alwaysOpenOn="xl"
@@ -801,7 +924,10 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                   type="text"
                   value={clueWord}
                   disabled={!canSendClueNow}
-                  onChange={(e) => setClueWord(e.target.value)}
+                  onChange={(e) => {
+                    setClueWord(e.target.value);
+                    if (clueError) setClueError('');
+                  }}
                   placeholder="Parola..."
                   maxLength={22}
                   className="col-span-2 px-3.5 py-2.5 rounded-lg bg-[#14100d] border border-stone-700 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500 disabled:opacity-45"
@@ -820,6 +946,12 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
                   ))}
                 </select>
               </div>
+
+              {clueError && (
+                <div className="px-3 py-2 rounded-lg bg-red-950/60 border border-red-700/70 text-[11px] font-medium text-red-200">
+                  {clueError}
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -874,14 +1006,15 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           </MobileCollapsible>
 
           <MobileCollapsible
-            title={`Registro Indizi (${clues.length})`}
+            title={`Registro (${clues.length})`}
             summary={
               clues.length > 0
-                ? `Ultimo: "${clues[0].word}" ×${clues[0].count} (${clues[0].by})`
-                : 'Nessun indizio trasmesso ancora'
+                ? `"${clues[0].word}" ×${clues[0].count}`
+                : 'Nessun indizio'
             }
             icon={<History className="w-4 h-4 text-amber-400" />}
             triggerLabel="Storico"
+            compactMobileTrigger
             defaultOpen={false}
             alwaysOpenOn="xl"
             className="rounded-xl wood-walnut-frame"

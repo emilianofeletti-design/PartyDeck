@@ -462,8 +462,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#121a16] text-[#f4f1ea]">
-      {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 bg-[#121a16]/95 backdrop-blur border-b border-stone-800/90">
+      {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 (hidden on mobile during active games to avoid double headers) */}
+      <header
+        className={`sticky top-0 z-40 bg-[#121a16]/95 backdrop-blur border-b border-stone-800/90 ${
+          activeView !== 'HOME' ? 'hidden md:block' : ''
+        }`}
+      >
         <div className="max-w-[1360px] mx-auto flex items-center justify-between gap-3 sm:gap-8 px-3.5 sm:px-6 py-2.5 sm:py-3.5">
           {/* Zone 1: Brand Title */}
           <button
@@ -1210,7 +1214,11 @@ export default function App() {
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="border-t border-stone-800/80 py-6 px-4 sm:px-6 mt-12">
+      <footer
+        className={`border-t border-stone-800/80 py-6 px-4 sm:px-6 mt-12 ${
+          activeView !== 'HOME' ? 'hidden md:block' : ''
+        }`}
+      >
         <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-stone-400">
           <div>
             Tavolo Sociale PWA &middot; Giochi di società gratuiti

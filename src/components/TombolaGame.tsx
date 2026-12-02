@@ -1122,14 +1122,22 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     return () => window.clearTimeout(timer);
   }, [isOnline, state.phase, state.autoBeanMode, pendingParticipants, dispatchState]);
 
-  // In modalità locale, gli Automa CPU rivendicano un premio dopo 900ms se raggiungono Ambo/Terna/ecc.
+  // In modalità locale, gli Automa CPU rivendicano un premio solo dopo che le caselle sono chiuse;
+  // se anche il giocatore umano ha un premio pronto, lascia priorità all'umano (attesa 4s).
+  const myClaimablePrize = useMemo(
+    () => findClaimablePrizeForPlayer(state, viewerId),
+    [state, viewerId]
+  );
+
   useEffect(() => {
     if (isOnline || state.phase !== 'PLAYING') return;
+    if (!state.autoBeanMode && pendingParticipants.length > 0) return;
     const claimingBot = players.find(
       (p) => p.isBot && findClaimablePrizeForPlayer(state, p.id) !== null
     );
     if (!claimingBot) return;
 
+    const delayMs = myClaimablePrize ? 4000 : 1100;
     const timer = window.setTimeout(() => {
       void dispatchState((curr) => {
         const res = applyPrizeClaim(curr, claimingBot.id, claimingBot.name);
@@ -1144,16 +1152,10 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           },
         };
       });
-    }, 900);
+    }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [isOnline, state, players, dispatchState, onRecordWin]);
-
-  // Premio attualmente rivendicabile dal giocatore corrente
-  const myClaimablePrize = useMemo(
-    () => findClaimablePrizeForPlayer(state, viewerId),
-    [state, viewerId]
-  );
+  }, [isOnline, state, players, pendingParticipants.length, myClaimablePrize, dispatchState, onRecordWin]);
 
   const handleClaimPrize = () => {
     if (!myClaimablePrize || state.phase !== 'PLAYING') return;
@@ -1888,14 +1890,14 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
     isViewerTabelloneOwner || (!state.tabelloneOwnerId && isHost);
 
   return (
-    <div className="max-w-[1360px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-6">
+    <div className="max-w-[1360px] mx-auto px-2 sm:px-6 py-2 sm:py-6 space-y-2.5 sm:space-y-6">
       {/* Top Game HUD */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
-        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-4 min-w-0">
-          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-4 pb-2.5 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
               onClick={onBackToLobby}
-              className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               aria-label="Torna al Salotto"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1913,7 +1915,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 truncate">
+              <p className="text-[11px] sm:text-xs text-stone-400 truncate">
                 <span className="font-mono-num text-amber-300 font-semibold">
                   {myTokens} gettoni
                 </span>
@@ -1936,7 +1938,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
           <button
             onClick={toggleMute}
-            className="sm:hidden w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
+            className="sm:hidden w-9 h-9 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
             aria-label={muted ? 'Attiva suoni del tavolo' : 'Disattiva suoni del tavolo'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1946,7 +1948,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 sm:flex-wrap">
           <button
             onClick={() => setShowSmorfiaBook(true)}
-            className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-amber-950/50 border border-amber-600/50 hover:border-amber-400 text-xs font-medium text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 min-h-[36px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-amber-950/50 border border-amber-600/50 hover:border-amber-400 text-xs font-medium text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Smorfia</span>
@@ -1955,7 +1957,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           {state.phase !== 'BUYING' && !showInteractiveTabellone && (
             <button
               onClick={() => setShowDrawnHistoryModal(true)}
-              className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 min-h-[36px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-700 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-amber-400" />
               <span>Usciti ({state.drawnNumbers.length})</span>
@@ -1966,7 +1968,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           <div className="flex items-center p-0.5 sm:p-1 bg-stone-900 rounded-lg border border-stone-800 shrink-0">
             <button
               onClick={() => setMarkerStyle('BEAN')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 markerStyle === 'BEAN'
                   ? 'bg-amber-700 text-amber-50 font-semibold'
                   : 'text-stone-400 hover:text-stone-200'
@@ -1976,7 +1978,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
             </button>
             <button
               onClick={() => setMarkerStyle('CHIP')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 markerStyle === 'CHIP'
                   ? 'bg-red-700 text-red-50 font-semibold'
                   : 'text-stone-400 hover:text-stone-200'
@@ -1990,7 +1992,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
             <div className="flex items-center p-0.5 sm:p-1 bg-stone-900 rounded-lg border border-stone-800 shrink-0">
               <button
                 onClick={() => handleToggleAutoBeanMode(false)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   !state.autoBeanMode
                     ? 'bg-amber-500 text-stone-950 font-semibold'
                     : 'text-stone-400 hover:text-stone-200'
@@ -2000,7 +2002,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
               </button>
               <button
                 onClick={() => handleToggleAutoBeanMode(true)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   state.autoBeanMode
                     ? 'bg-amber-500 text-stone-950 font-semibold'
                     : 'text-stone-400 hover:text-stone-200'
@@ -2022,7 +2024,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           {isHost && state.phase !== 'BUYING' && (
             <button
               onClick={handleNextRoundKeepTokens}
-              className="flex items-center gap-1.5 px-3 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 min-h-[36px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-amber-500/60 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Nuovo Turno</span>
@@ -2033,15 +2035,15 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
       {/* Identità di questo Telefono (Regola 1 Singolo Giocatore per Telefono) */}
       {viewerPlayer && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#16201a] border border-stone-800 text-xs">
-          <div className="flex items-center gap-2 text-stone-300">
-            <Eye className="w-4 h-4 text-amber-400 shrink-0" />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:py-2.5 rounded-xl bg-[#16201a] border border-stone-800 text-[11px] sm:text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-stone-300">
+            <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>
-              Questo Telefono: <strong className="text-amber-300">{viewerPlayer.name}</strong> · Vedi solo le tue cartelle personali
+              <strong className="text-amber-300">{viewerPlayer.name}</strong> (Tu) · Solo tue cartelle
             </span>
           </div>
-          <span className="font-mono-num text-[11px] text-stone-400">
-            {isOnline ? '1 Giocatore per Telefono (Stanza Live)' : '1 Giocatore Umano vs Automa CPU'}
+          <span className="font-mono-num text-[10px] sm:text-[11px] text-stone-400">
+            {isOnline ? '1 Tel = 1 Giocatore' : '1 Umano vs CPU'}
           </span>
         </div>
       )}
@@ -2354,12 +2356,14 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
               </div>
             </div>
 
-            {/* Colonna Destra: Giocatori al Tavolo + Montepremi (Collassabili su mobile) */}
-            <div className="lg:col-span-5 space-y-3 sm:space-y-5">
+            {/* Colonna Destra: Giocatori al Tavolo + Montepremi (2-col Thumb Dock su mobile, colonna su desktop) */}
+            <div className="lg:col-span-5 grid grid-cols-2 lg:grid-cols-1 gap-2 sm:gap-4 lg:space-y-5">
               <MobileCollapsible
-                title={`Giocatori al Tavolo (${players.length})`}
-                summary={`${state.readyPlayers.length}/${players.length} pronti · Montepremi ${state.potTokens} gettoni`}
+                title={`Giocatori (${players.length})`}
+                summary={`${state.readyPlayers.length}/${players.length} pronti`}
                 icon={<Users className="w-4 h-4 text-amber-400" />}
+                triggerLabel="Tavolo"
+                compactMobileTrigger
                 rightSlot={
                   <span className="hidden lg:inline text-xs font-mono-num text-stone-400">
                     Montepremi: <strong className="text-amber-300">{state.potTokens}</strong>
@@ -2424,9 +2428,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
 
               {/* Anteprima Premi del Montepremi */}
               <MobileCollapsible
-                title="Premi del Turno"
-                summary={`Montepremi ${state.potTokens} gettoni · Ambo → Tombola`}
+                title="Premi Turno"
+                summary={`${state.potTokens} gettoni`}
                 icon={<Trophy className="w-4 h-4 text-amber-400" />}
+                triggerLabel="Premi"
+                compactMobileTrigger
                 rightSlot={
                   <span className="hidden lg:inline text-xs font-mono-num text-amber-300 font-bold">
                     {state.potTokens} gettoni
@@ -2525,14 +2531,14 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
           )}
 
           {/* Stage Estrazione Animata + Albo Premi */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-5 items-stretch">
             {/* Panariello + Cippariello 3D Animato + Stato Blocco Chiusura Caselle */}
             <div className="lg:col-span-6 rounded-xl wood-walnut-frame p-1 sm:p-1.5">
-              <div className="h-full rounded-lg bg-baize-felt baize-stitched p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4">
-                <div className="flex items-start gap-3 sm:gap-4">
+              <div className="h-full rounded-lg bg-baize-felt baize-stitched p-2.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-4">
+                <div className="flex items-start gap-2.5 sm:gap-4">
                   {/* Cippariello 3D con animazione Pop-Out & Anello Ottone */}
                   <div className="flex flex-col items-center gap-1.5 sm:gap-2 shrink-0">
-                    <div className="relative flex items-center justify-center w-20 h-20 sm:w-24 sm:h-24">
+                    <div className="relative flex items-center justify-center w-16 h-16 sm:w-24 sm:h-24">
                       {!isDrawingAnim && lastDrawn && revealKey > 0 && (
                         <span
                           key={`ring-${revealKey}`}
@@ -2542,7 +2548,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                       )}
                       <div
                         key={isDrawingAnim ? 'rolling' : `token-${revealKey}`}
-                        className={`w-[74px] h-[74px] sm:w-22 sm:h-22 rounded-full wood-token-3d flex flex-col items-center justify-center shrink-0 ${
+                        className={`w-[62px] h-[62px] sm:w-22 sm:h-22 rounded-full wood-token-3d flex flex-col items-center justify-center shrink-0 ${
                           isDrawingAnim
                             ? 'scale-105 opacity-95'
                             : revealKey > 0
@@ -2550,15 +2556,17 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                             : ''
                         }`}
                       >
-                        <span className="text-[9px] sm:text-[10px] font-mono-num uppercase tracking-widest text-amber-950/75 font-bold -mb-1">
+                        <span className="text-[8px] sm:text-[10px] font-mono-num uppercase tracking-widest text-amber-950/75 font-bold -mb-1">
                           N°
                         </span>
-                        <span className="text-3xl sm:text-4xl font-display font-extrabold font-mono-num leading-none">
+                        <span className="text-2xl sm:text-4xl font-display font-extrabold font-mono-num leading-none">
                           {displayedSmorfiaNum ?? '—'}
                         </span>
                       </div>
                     </div>
-                    <WickerPanarielloSvg isShaking={isDrawingAnim} />
+                    <div className="hidden sm:block">
+                      <WickerPanarielloSvg isShaking={isDrawingAnim} />
+                    </div>
                   </div>
 
                   {/* Testo Smorfia Napoletana & Riscontro Personale */}
@@ -3023,11 +3031,11 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     return (
                       <div
                         key={card.id}
-                        className={`rounded-xl tombola-paper-card p-2.5 sm:p-4 transition-transform ${
+                        className={`rounded-xl tombola-paper-card p-2 sm:p-4 transition-transform ${
                           openCount > 0 ? 'ring-2 ring-amber-400' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 pb-1.5 sm:pb-2 mb-2 sm:mb-3 border-b-2 border-amber-900/30">
+                        <div className="flex items-center justify-between gap-2 pb-1 sm:pb-2 mb-1.5 sm:mb-3 border-b-2 border-amber-900/30">
                           <div className="min-w-0 flex items-baseline gap-1.5 sm:gap-2">
                             <span className="text-xs sm:text-sm font-display font-bold text-stone-900 truncate">
                               {card.playerName}
@@ -3044,7 +3052,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                           </span>
                         </div>
 
-                        <div className="grid grid-rows-3 gap-1 sm:gap-1.5 bg-amber-900/15 p-1.5 sm:p-2 rounded-lg border-2 border-amber-900/40">
+                        <div className="grid grid-rows-3 gap-1 sm:gap-1.5 bg-amber-900/15 p-1 sm:p-2 rounded-lg border-2 border-amber-900/40">
                           {[card.r0, card.r1, card.r2].map((row, rIdx) => (
                             <div key={rIdx} className="grid grid-cols-9 gap-0.5 sm:gap-1">
                               {row.map((cellNum, cIdx) => {
@@ -3052,7 +3060,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                                   return (
                                     <div
                                       key={cIdx}
-                                      className="h-10 sm:h-11 rounded bg-[#e5d5b5]/70 border border-amber-900/20"
+                                      className="h-11 sm:h-11 rounded bg-[#e5d5b5]/70 border border-amber-900/20"
                                     />
                                   );
                                 }
@@ -3064,7 +3072,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                                     key={cIdx}
                                     type="button"
                                     onClick={() => handleManualCardCellClick(card.id, cellNum)}
-                                    className={`h-10 sm:h-11 rounded font-mono-num text-[13px] sm:text-sm font-extrabold flex items-center justify-center transition-all relative cursor-pointer active:scale-95 ${
+                                    className={`h-11 sm:h-11 rounded font-mono-num text-[13px] sm:text-sm font-extrabold flex items-center justify-center transition-all relative cursor-pointer active:scale-95 ${
                                       isMarked
                                         ? 'bg-[#efe2c6] text-stone-900 border-2 border-amber-900/60 shadow-inner'
                                         : isDrawnButUnmarked

@@ -259,8 +259,9 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     const initPos: Record<string, number> = {};
     players.forEach((p) => (initPos[p.id] = 0));
     const firstQ = pickNextQuestion([]);
+    const startTurn = players.length > 0 ? Math.floor(Math.random() * players.length) : 0;
     setPositions(initPos);
-    setTurnIdx(0);
+    setTurnIdx(startTurn);
     setUsedQuestionIds([firstQ.id]);
     setActiveQuestionId(firstQ.id);
     setSelectedOption(null);
@@ -268,7 +269,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     setFeedback('');
     setWinnerId(null);
     if (isOnline && isHost) {
-      void pushState(initPos, 0, [firstQ.id], firstQ.id, null, '', null);
+      void pushState(initPos, startTurn, [firstQ.id], firstQ.id, null, '', null);
     }
   }, [players, pickNextQuestion, isOnline, isHost, pushState]);
 
@@ -304,6 +305,8 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
       const nextWin = reachedFinish ? currentPlayer.id : null;
       const msg = isCorrect
         ? `Esatto! La carovana di ${currentPlayer.name} avanza di +2 tappe tra le dune verso l'Oasi.`
+        : optionIdx === -1
+        ? `Tempo scaduto! La risposta corretta era "${activeQuestion.options[activeQuestion.correctIndex]}".`
         : `Risposta errata! La risposta corretta era "${activeQuestion.options[activeQuestion.correctIndex]}".`;
 
       setSelectedOption(optionIdx);
@@ -377,9 +380,9 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
     return () => clearTimeout(timer);
   }, [timeLeft, selectedOption, winnerId, isMyTurn, submitAnswer]);
 
-  // Motore Deterministico Automa CPU (Hash Aritmetico Locale, Zero AI)
+  // Motore Deterministico Automa CPU (Hash Aritmetico Locale, Zero AI — solo Host in online)
   useEffect(() => {
-    if (!currentPlayer?.isBot || winnerId) return;
+    if (!currentPlayer?.isBot || winnerId || (isOnline && !isHost)) return;
     if (selectedOption === null) {
       const t = setTimeout(() => {
         const pick = computeDeterministicTriviaChoice(
@@ -397,18 +400,18 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
       }, 1300);
       return () => clearTimeout(t);
     }
-  }, [currentPlayer, winnerId, selectedOption, activeQuestion, turnIdx, submitAnswer, advanceTurn]);
+  }, [currentPlayer, winnerId, isOnline, isHost, selectedOption, activeQuestion, turnIdx, submitAnswer, advanceTurn]);
 
   const winnerPlayer = players.find((p) => p.id === winnerId);
 
   return (
-    <div className="max-w-[1260px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-6">
+    <div className="max-w-[1260px] mx-auto px-2 sm:px-6 py-2 sm:py-6 space-y-2.5 sm:space-y-6">
       {/* Top Game HUD */}
-      <div className="flex items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex items-center justify-between gap-2 sm:gap-4 pb-2.5 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <button
             onClick={onBackToLobby}
-            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             aria-label="Torna al Salotto"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -438,7 +441,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva suoni' : 'Disattiva suoni'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -447,7 +450,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
           {isHost && (
             <button
               onClick={initMatch}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
               aria-label="Nuova Spedizione"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -460,14 +463,14 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
       {/* Per-Phone Personal Identity & Turn Status Bar (1 Giocatore per Telefono) */}
       {myPlayer && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl border text-[11px] sm:text-xs ${
             isMyTurn && !winnerId
               ? 'bg-emerald-950/45 border-emerald-500/70 text-emerald-100'
               : 'bg-[#161c18] border-stone-800 text-stone-300'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-stone-400">Questo Telefono:</span>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="hidden sm:inline text-[11px] text-stone-400">Questo Telefono:</span>
             <span className={`px-2 py-0.5 rounded font-semibold ${PAWN_BADGE[myPlayer.color]}`}>
               {myPlayer.name}
             </span>
@@ -479,7 +482,7 @@ export const CarovanaTriviaGame: React.FC<CarovanaTriviaGameProps> = ({
             {winnerPlayer
               ? `Vince ${winnerPlayer.name}`
               : isMyTurn
-              ? 'È IL TUO TURNO · RISPONDI'
+              ? 'TUO TURNO · RISPONDI'
               : `Turno di ${currentPlayer?.name}${currentPlayer?.isBot ? ' (CPU)' : ''}`}
           </div>
         </div>

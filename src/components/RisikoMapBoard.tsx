@@ -122,7 +122,9 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
   actionOverlaySlot,
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [tappedInspectId, setTappedInspectId] = useState<string | null>(null);
   const [zoomIdx, setZoomIdx] = useState<number>(0);
+  const [mobileFitScreen, setMobileFitScreen] = useState<boolean>(false);
   const [focusedContinent, setFocusedContinent] = useState<ContinentId | null>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
 
@@ -133,7 +135,23 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
     [players]
   );
 
-  const inspectedId = hoveredId || selectedTargetId || selectedSourceId;
+  // Detect full continent ownership so players can immediately spot active continent bonuses
+  const continentOwners = useMemo(() => {
+    const owners: Partial<Record<ContinentId, PlayerColor>> = {};
+    CONTINENT_ORDER.forEach((cId) => {
+      const cTerrs = TERRITORIES.filter((t) => t.continent === cId);
+      if (cTerrs.length === 0) return;
+      const firstOwner = territories[cTerrs[0].id]?.ownerId;
+      if (!firstOwner) return;
+      if (cTerrs.every((t) => territories[t.id]?.ownerId === firstOwner)) {
+        const p = playerMap[firstOwner];
+        if (p) owners[cId] = p.color;
+      }
+    });
+    return owners;
+  }, [territories, playerMap]);
+
+  const inspectedId = hoveredId || selectedTargetId || selectedSourceId || tappedInspectId;
   const inspectedDef = inspectedId ? TERRITORY_MAP[inspectedId] : null;
   const inspectedState = inspectedId ? territories[inspectedId] : null;
   const inspectedOwner = inspectedState ? playerMap[inspectedState.ownerId] : null;
@@ -141,9 +159,9 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
   const selectedSourceDef = selectedSourceId ? TERRITORY_MAP[selectedSourceId] : null;
   const selectedTargetDef = selectedTargetId ? TERRITORY_MAP[selectedTargetId] : null;
 
-  // Dynamic neighbor edges for the active/hovered territory so borders stay crystal clear without cluttering the map
+  // Dynamic neighbor edges for the active/hovered/tapped territory so borders stay crystal clear without cluttering the map
   const activeNeighborEdges = useMemo(() => {
-    const focusId = selectedSourceId || hoveredId;
+    const focusId = selectedSourceId || hoveredId || tappedInspectId;
     if (!focusId) return [];
     const src = TERRITORY_MAP[focusId];
     if (!src) return [];
@@ -156,56 +174,86 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
         to: n,
         isValidTarget: validTargets.has(n.id),
       }));
-  }, [selectedSourceId, hoveredId, validTargets]);
+  }, [selectedSourceId, hoveredId, tappedInspectId, validTargets]);
 
   return (
     <div
       className={
         isExpanded
-          ? 'fixed inset-0 z-50 bg-[#120e0a]/98 p-2.5 sm:p-4 flex flex-col gap-2.5 overflow-hidden'
-          : 'space-y-2'
+          ? 'fixed inset-0 z-50 bg-[#120e0a]/98 p-2.5 sm:p-4 flex flex-col gap-2 overflow-hidden'
+          : 'space-y-1.5 sm:space-y-2'
       }
     >
       {/* Map Controls Strip: 1-row horizontal scroll on mobile + Fullscreen Expand toggle */}
-      <div className="flex items-center justify-between gap-2 px-0.5 shrink-0">
-        <div className="flex items-center gap-1.5 text-[11px] overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-0.5 shrink-0">
+        <div className="flex items-center gap-1 text-[11px] overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
           <span className="hidden sm:inline text-stone-400 font-medium mr-0.5 shrink-0">Continenti:</span>
           {CONTINENT_ORDER.map((cId) => {
             const c = CONTINENTS[cId];
             const active = focusedContinent === cId;
+            const ownerColor = continentOwners[cId];
             return (
               <button
                 key={cId}
                 type="button"
                 onClick={() => setFocusedContinent(active ? null : cId)}
-                className={`px-2.5 py-1.5 sm:py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md border text-[10px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-amber-500 text-stone-950 border-amber-300 font-semibold'
                     : 'bg-[#1a1510] border-stone-700/80 text-stone-300 hover:border-amber-500/60'
                 }`}
               >
-                {c.name} <span className="font-mono-num opacity-85">+{c.bonus}</span>
+                {ownerColor && (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ring-1 ring-black/40 ${ARMY_COLOR_TOKENS[ownerColor].dot}`}
+                    title={`Controllato da ${ARMY_COLOR_TOKENS[ownerColor].name}`}
+                  />
+                )}
+                <span>{c.name}</span>
+                <span className="font-mono-num opacity-85">+{c.bonus}</span>
               </button>
             );
           })}
         </div>
 
         <div className="flex items-center gap-0.5 bg-[#14100d] border border-stone-800 rounded-lg p-0.5 shrink-0">
+          {/* Mobile 1-tap Whole-World Panoramic Fit vs Tactical Pan toggle */}
           <button
             type="button"
-            onClick={() => setZoomIdx((i) => Math.max(0, i - 1))}
-            disabled={zoomIdx <= 0}
-            className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
+            onClick={() => {
+              setMobileFitScreen((v) => !v);
+              setZoomIdx(0);
+            }}
+            className={`sm:hidden px-2 h-8 flex items-center justify-center rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+              mobileFitScreen
+                ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40'
+                : 'text-stone-300 hover:text-amber-300'
+            }`}
+            title="Alterna vista panoramica completa o zoom scorrevole"
+          >
+            {mobileFitScreen ? 'Zoom' : 'Intera'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileFitScreen(false);
+              setZoomIdx((i) => Math.max(0, i - 1));
+            }}
+            disabled={!mobileFitScreen && zoomIdx <= 0}
+            className="hidden sm:flex w-7 h-7 items-center justify-center rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
             aria-label="Riduci zoom mappa"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
-          <span className="px-1 text-[11px] font-mono-num text-stone-300">
+          <span className="hidden sm:inline px-1 text-[11px] font-mono-num text-stone-300">
             {Math.round(zoomLevel * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => setZoomIdx((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
+            onClick={() => {
+              setMobileFitScreen(false);
+              setZoomIdx((i) => Math.min(ZOOM_STEPS.length - 1, i + 1));
+            }}
             disabled={zoomIdx >= ZOOM_STEPS.length - 1}
             className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded text-stone-300 hover:text-amber-300 disabled:opacity-35 cursor-pointer"
             aria-label="Ingrandisci mappa"
@@ -246,19 +294,21 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
       {/* Illustrated High-Res Vintage Parchment World Map */}
       <div
         className={`relative w-full overflow-auto touch-pan-scroll rounded-xl border-2 border-[#72512c] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.85)] bg-[#e8d8b5] ${
-          isExpanded ? 'flex-1 min-h-0' : 'max-h-[48vh] sm:max-h-none'
+          isExpanded ? 'flex-1 min-h-0' : 'max-h-[58vh] sm:max-h-none'
         }`}
       >
         <div
           style={{
-            width: `${Math.round(zoomLevel * 100)}%`,
-            minWidth: isExpanded
+            width: mobileFitScreen ? '100%' : `${Math.round(zoomLevel * 100)}%`,
+            minWidth: mobileFitScreen
+              ? '100%'
+              : isExpanded
               ? zoomIdx === 0
-                ? '900px'
-                : `${Math.round(zoomLevel * 1060)}px`
+                ? '860px'
+                : `${Math.round(zoomLevel * 1040)}px`
               : zoomIdx === 0
-              ? '740px'
-              : `${Math.round(zoomLevel * 900)}px`,
+              ? '680px'
+              : `${Math.round(zoomLevel * 860)}px`,
           }}
         >
           <svg
@@ -479,10 +529,13 @@ export const RisikoMapBoard: React.FC<RisikoMapBoardProps> = ({
                   <g
                     key={`node-${tDef.id}`}
                     transform={`translate(${tDef.x}, ${tDef.y})`}
-                    onClick={() => onTerritoryClick(tDef)}
+                    onClick={() => {
+                      setTappedInspectId(tDef.id);
+                      if (isInteractive) onTerritoryClick(tDef);
+                    }}
                     onMouseEnter={() => setHoveredId(tDef.id)}
                     onMouseLeave={() => setHoveredId((prev) => (prev === tDef.id ? null : prev))}
-                    className={isInteractive ? 'cursor-pointer' : 'cursor-default'}
+                    className="cursor-pointer"
                     opacity={isDimmedByFilter ? 0.34 : 1}
                   >
                     {/* Generous invisible smartphone tap target */}

@@ -275,6 +275,22 @@
   will-change: transform;
 }
 
+@keyframes sheetSlideUp {
+  0% {
+    transform: translate3d(0, 18%, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-panariello,
   .animate-dice-tumble,
@@ -285,7 +301,8 @@
   .animate-smorfia-slide,
   .animate-confetti-piece,
   .animate-prize-pop,
-  .animate-prize-aura {
+  .animate-prize-aura,
+  .animate-sheet-up {
     animation: none !important;
   }
 }

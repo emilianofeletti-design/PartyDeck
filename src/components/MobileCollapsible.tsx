@@ -14,6 +14,8 @@ interface MobileCollapsibleProps {
   bareDesktop?: boolean;
   /** Optional custom label for the mobile popup trigger button (defaults to "Apri") */
   triggerLabel?: string;
+  /** If true, renders a compact 2-column dock tile on mobile instead of a wide full-row banner */
+  compactMobileTrigger?: boolean;
   /** Controlled mode (optional) */
   open?: boolean;
   onOpenChange?: (next: boolean) => void;
@@ -43,6 +45,7 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
   inlineWhen = false,
   bareDesktop = false,
   triggerLabel = 'Apri',
+  compactMobileTrigger = false,
   open,
   onOpenChange,
   alwaysOpenOn = 'lg',
@@ -97,42 +100,85 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
     <>
       {/* 1. MOBILE / POPUP TRIGGER BUTTON (App-style button that opens popup modal) */}
       <div className={`${bp.mobileOnly} ${className}`}>
-        <button
-          type="button"
-          onClick={() => setPopupOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-          className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 min-h-[48px] text-left transition-transform active:scale-[0.99] cursor-pointer ${headerClassName}`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            {icon ? (
-              <span className="w-8 h-8 rounded-lg bg-black/35 border border-stone-700/80 flex items-center justify-center shrink-0">
-                {icon}
-              </span>
+        {compactMobileTrigger ? (
+          <button
+            type="button"
+            onClick={() => setPopupOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 min-h-[54px] text-left transition-transform active:scale-[0.98] cursor-pointer ${headerClassName}`}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {icon ? (
+                <span className="w-8 h-8 rounded-lg bg-black/40 border border-stone-700/80 flex items-center justify-center shrink-0">
+                  {icon}
+                </span>
+              ) : (
+                <span className="w-8 h-8 rounded-lg bg-black/40 border border-stone-700/80 flex items-center justify-center text-amber-400 shrink-0">
+                  <Layers className="w-4 h-4" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-display font-bold text-stone-100 truncate leading-tight">
+                  {title}
+                </div>
+                {summary ? (
+                  <div className="text-[10px] text-stone-400 truncate mt-0.5 leading-tight">
+                    {summary}
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-amber-300/90 font-semibold truncate mt-0.5 leading-tight">
+                    {triggerLabel}
+                  </div>
+                )}
+              </div>
+            </div>
+            {rightSlot ? (
+              <div className="shrink-0">{rightSlot}</div>
             ) : (
-              <span className="w-8 h-8 rounded-lg bg-black/35 border border-stone-700/80 flex items-center justify-center text-amber-400 shrink-0">
-                <Layers className="w-4 h-4" />
+              <span className="px-1.5 py-0.5 rounded-md bg-stone-900/90 border border-amber-500/35 text-[10px] font-semibold text-amber-300 shrink-0">
+                {triggerLabel}
               </span>
             )}
-            <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-display font-bold text-stone-100 truncate">
-                {title}
-              </div>
-              {summary && (
-                <div className="text-[11px] text-stone-400 truncate mt-0.5">
-                  {summary}
-                </div>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setPopupOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 min-h-[50px] text-left transition-transform active:scale-[0.99] cursor-pointer ${headerClassName}`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {icon ? (
+                <span className="w-8 h-8 rounded-lg bg-black/35 border border-stone-700/80 flex items-center justify-center shrink-0">
+                  {icon}
+                </span>
+              ) : (
+                <span className="w-8 h-8 rounded-lg bg-black/35 border border-stone-700/80 flex items-center justify-center text-amber-400 shrink-0">
+                  <Layers className="w-4 h-4" />
+                </span>
               )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs sm:text-sm font-display font-bold text-stone-100 truncate">
+                  {title}
+                </div>
+                {summary && (
+                  <div className="text-[11px] text-stone-400 truncate mt-0.5">
+                    {summary}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {rightSlot && <div className="shrink-0">{rightSlot}</div>}
-            <span className="px-2.5 py-1 rounded-lg bg-stone-900/90 border border-amber-500/40 text-[11px] font-semibold text-amber-300 whitespace-nowrap">
-              {triggerLabel}
-            </span>
-          </div>
-        </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+              <span className="px-2.5 py-1 rounded-lg bg-stone-900/90 border border-amber-500/40 text-[11px] font-semibold text-amber-300 whitespace-nowrap">
+                {triggerLabel}
+              </span>
+            </div>
+          </button>
+        )}
       </div>
 
       {/* 2. POPUP MODAL / BOTTOM SHEET (Visible when triggered on mobile or when alwaysOpenOn="never") */}
@@ -144,11 +190,11 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
           onClick={() => setPopupOpen(false)}
         >
           <div
-            className="w-full sm:max-w-xl max-h-[86vh] rounded-t-2xl sm:rounded-2xl bg-[#161c18] border-t sm:border border-stone-700 shadow-2xl flex flex-col overflow-hidden"
+            className="animate-sheet-up w-full sm:max-w-xl max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#161c18] border-t sm:border border-stone-700 shadow-2xl flex flex-col overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Bottom-Sheet Grab Handle */}
-            <div className="w-10 h-1.5 bg-stone-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="w-11 h-1.5 bg-stone-600/80 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
 
             {/* Popup Header */}
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-stone-800 bg-[#121714] shrink-0">
@@ -171,7 +217,7 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
                 <button
                   type="button"
                   onClick={() => setPopupOpen(false)}
-                  className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-stone-200 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-stone-200 transition-colors cursor-pointer"
                   aria-label="Chiudi finestra"
                 >
                   <X className="w-4 h-4" />

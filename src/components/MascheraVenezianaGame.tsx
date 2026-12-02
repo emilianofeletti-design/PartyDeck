@@ -249,7 +249,15 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
 
   useEffect(() => {
     if (phase !== 'DISCUSS' || secondsLeft <= 0) return;
-    const t = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => {
+      setSecondsLeft((s) => {
+        if (s === 1) {
+          tabletopSound.playBellChime();
+          return 0;
+        }
+        return Math.max(0, s - 1);
+      });
+    }, 1000);
     return () => clearInterval(t);
   }, [phase, secondsLeft]);
 
@@ -259,7 +267,12 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
 
     const chosenLoc = VENETIAN_LOCATIONS[Math.floor(Math.random() * VENETIAN_LOCATIONS.length)];
     const infPlayer = players[Math.floor(Math.random() * players.length)];
-    const shuffledRoles = [...chosenLoc.roles].sort(() => Math.random() - 0.5);
+    // Fisher-Yates shuffle (unbiased)
+    const shuffledRoles = [...chosenLoc.roles];
+    for (let i = shuffledRoles.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledRoles[i], shuffledRoles[j]] = [shuffledRoles[j], shuffledRoles[i]];
+    }
     const salt = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const locHash = saltedDigest(salt, chosenLoc.name);
     const infHash = saltedDigest(salt, infPlayer.id);
@@ -335,13 +348,17 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
       });
 
       let topTargetId = players[0]?.id || '';
-      let maxVotes = -1;
+      let maxVotes = 0;
       Object.entries(counts).forEach(([pid, count]) => {
         if (count > maxVotes) {
           maxVotes = count;
           topTargetId = pid;
         }
       });
+      const tiedIds = Object.entries(counts)
+        .filter(([, count]) => count === maxVotes && maxVotes > 0)
+        .map(([pid]) => pid);
+      const isTie = tiedIds.length !== 1 || maxVotes <= 0;
 
       const accused = players.find((p) => p.id === topTargetId);
       const trueInfPlayer = isOnline
@@ -351,14 +368,22 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
         ? VENETIAN_LOCATIONS.find((l) => saltedDigest(salt, l.name) === locHash)?.name || locationName
         : locationName;
 
-      const caught = trueInfPlayer ? topTargetId === trueInfPlayer.id : false;
+      const caught = !isTie && Boolean(trueInfPlayer && topTargetId === trueInfPlayer.id);
+
+      const tiedNames = tiedIds
+        .map((id) => players.find((p) => p.id === id)?.name || id)
+        .join(' e ');
 
       const title = caught
         ? 'Infiltrato Smascherato! Vincono i Cittadini'
+        : isTie
+        ? `Pareggio nel Consiglio! La Maschera (${trueInfPlayer?.name || 'Ignota'}) sfugge!`
         : `La Maschera Infiltrata (${trueInfPlayer?.name || 'Ignota'}) è sfuggita!`;
 
       const summary = caught
         ? `Il consiglio ha accusato ${accused?.name} con ${maxVotes} voti. Era davvero l'infiltrato! Il luogo segreto era ${resolvedLocation}.`
+        : isTie
+        ? `Voto in parità (${maxVotes} voti a testa tra ${tiedNames}): nessuna maggioranza raggiunta. Il vero infiltrato era ${trueInfPlayer?.name} e il luogo segreto era ${resolvedLocation}.`
         : `Avete accusato l'innocente ${accused?.name}. Il vero infiltrato era ${trueInfPlayer?.name} e il luogo segreto era ${resolvedLocation}.`;
 
       return { caught, trueInfPlayer, resolvedLocation, title, summary };
@@ -463,12 +488,13 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
       if (p.id === humanId) return;
       const candidates = players.filter((c) => c.id !== p.id);
       if (candidates.length === 0) return;
-      // Determinismo aritmetico: i cittadini CPU hanno buona probabilità di sospettare l'infiltrato
       const botIsInf = p.id === infiltratorUid;
-      if (!botIsInf && idx % 2 === 0 && infiltratorUid) {
+      const hashNum = parseInt(saltedDigest(secretSalt, `${p.id}-${idx}`), 16) || idx;
+      // I cittadini CPU sospettano l'infiltrato ~50% delle volte, altrimenti variano sospettato in base al round
+      if (!botIsInf && hashNum % 2 === 0 && infiltratorUid) {
         nextVotes[p.id] = infiltratorUid;
       } else {
-        nextVotes[p.id] = candidates[(idx + secretSalt.length) % candidates.length].id;
+        nextVotes[p.id] = candidates[hashNum % candidates.length].id;
       }
     });
     setVotes(nextVotes);
@@ -534,13 +560,13 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
   };
 
   return (
-    <div className="max-w-[1160px] mx-auto px-2.5 sm:px-6 py-3 sm:py-6 space-y-3.5 sm:space-y-5">
+    <div className="max-w-[1160px] mx-auto px-2 sm:px-6 py-2 sm:py-6 space-y-2.5 sm:space-y-5">
       {/* Top Game HUD */}
-      <div className="flex items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-4 border-b border-stone-800">
-        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex items-center justify-between gap-2 sm:gap-4 pb-2.5 sm:pb-4 border-b border-stone-800">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <button
             onClick={onBackToLobby}
-            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-2 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-[40px] rounded-lg bg-stone-800/90 hover:bg-stone-700 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             aria-label="Torna al Salotto"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -567,7 +593,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             onClick={() => setMuted(tabletopSound.toggleMute())}
-            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
+            className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 flex items-center justify-center rounded-lg bg-stone-900 border border-stone-800 text-stone-300 hover:text-amber-300 transition-colors cursor-pointer"
             aria-label={muted ? 'Attiva suoni' : 'Disattiva suoni'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -576,7 +602,7 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
           {isHost && phase !== 'SETUP' && (
             <button
               onClick={startNewMasquerade}
-              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[40px] sm:min-h-0 py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-2 rounded-lg bg-stone-900 border border-stone-800 hover:border-stone-700 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
               aria-label="Nuovo Ballo"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -588,24 +614,24 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
 
       {/* Per-Phone Identity Bar (1 Singolo Giocatore per Telefono) */}
       {myPlayer && phase !== 'SETUP' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#161c18] border border-stone-800 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5 text-stone-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl bg-[#161c18] border border-stone-800 text-[11px] sm:text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 text-stone-200">
             <span className="font-semibold text-stone-100">
-              Questo Telefono: {myPlayer.name}
+              {myPlayer.name} <span className="hidden sm:inline">(Questo Telefono)</span>
             </span>
             <span className="text-stone-600" aria-hidden="true">·</span>
             <span className="text-amber-300">
               {mySecretCard
-                ? 'Pergamena privata sigillata (visibile solo sul tuo schermo)'
-                : 'In attesa della tua pergamena segreta...'}
+                ? 'Pergamena privata sigillata'
+                : 'In attesa pergamena...'}
             </span>
           </div>
           <span className="font-mono-num font-bold text-stone-300">
             {phase === 'DISCUSS'
-              ? 'FASE INTERROGATORIO'
+              ? 'INTERROGATORIO'
               : phase === 'VOTE'
-              ? `VOTAZIONE (${Object.keys(votes).length}/${players.length})`
-              : 'VERDETTO FINALE'}
+              ? `VOTO (${Object.keys(votes).length}/${players.length})`
+              : 'VERDETTO'}
           </span>
         </div>
       )}
@@ -689,11 +715,20 @@ export const MascheraVenezianaGame: React.FC<MascheraVenezianaGameProps> = ({
                 <span className="text-sm font-display font-semibold text-stone-100">
                   Clessidra del Consiglio
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-lg font-mono-num font-bold text-amber-400">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-lg font-mono-num font-bold ${
+                    secondsLeft === 0 ? 'text-red-400 animate-pulse' : 'text-amber-400'
+                  }`}
+                >
                   <Clock className="w-4 h-4" />
                   {formatClock(secondsLeft)}
                 </span>
               </div>
+              {secondsLeft === 0 && (
+                <div className="px-3 py-2 rounded-lg bg-red-950/60 border border-red-600/60 text-xs font-semibold text-red-200 text-center">
+                  Tempo scaduto! Passate subito al Consiglio dei Voti per smascherare l&apos;infiltrato.
+                </div>
+              )}
 
               {/* Personal Phone Secret Scroll Viewer (Strictly only myPlayer's card) */}
               {mySecretCard && (
