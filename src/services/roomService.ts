@@ -140,8 +140,8 @@ export async function joinOnlineRoom(
       return { roomId, alreadyMember: true };
     }
 
-    if (data.memberUids.length >= 8) {
-      throw new Error('La stanza ha già raggiunto il limite massimo di 8 giocatori.');
+    if (data.memberUids.length >= 12) {
+      throw new Error('La stanza ha già raggiunto il limite massimo di 12 giocatori.');
     }
 
     const color = AVAILABLE_COLORS[data.memberUids.length % AVAILABLE_COLORS.length];

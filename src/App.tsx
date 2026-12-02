@@ -17,6 +17,10 @@ import {
   DoorOpen,
   Copy,
   SlidersHorizontal,
+  BookOpen,
+  X,
+  QrCode,
+  Trophy,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
@@ -46,6 +50,14 @@ import { CodiceSegretoGame } from './components/CodiceSegretoGame';
 import { MascheraVenezianaGame } from './components/MascheraVenezianaGame';
 import { CarovanaTriviaGame } from './components/CarovanaTriviaGame';
 import { MobileCollapsible } from './components/MobileCollapsible';
+import { RoomQrModal } from './components/RoomQrModal';
+import { TableQuickReactions, TableReactionPayload } from './components/TableQuickReactions';
+import {
+  TournamentModal,
+  TournamentTopBanner,
+  TournamentState,
+  TournamentGameId,
+} from './components/TournamentModal';
 
 const assetUrl = (relativePath: string) =>
   `${import.meta.env.BASE_URL}${relativePath.replace(/^\//, '')}`;
@@ -63,11 +75,11 @@ const CATALOG_GAMES: GameCatalogItem[] = [
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_dombola_board_1796120695251.jpg'),
     description:
-      'La vera Tombola Napoletana con la Smorfia completa da 1 a 90 e il significato folkloristico di ogni numero. Estrai dal panariello in tempo reale sugli smartphone degli amici e conquista Ambo, Terna, Quaterna, Cinquina e Tombola.',
+      'Estrazione dal panariello con i 90 numeri della Smorfia Napoletana, significato tradizionale e verifica di Ambo, Terna, Quaterna, Cinquina e Tombola.',
     rulesSummary: [
       'Smorfia Napoletana completa (dialetto, traduzione e significato)',
       'Libro della Smorfia ricercabile + Tabellone classico a 6 blocchi',
-      'Cartelle personali sincronizzate dal vivo su ogni telefono',
+      'Cartelle personali dedicate per ogni partecipante',
     ],
   },
   {
@@ -80,11 +92,11 @@ const CATALOG_GAMES: GameCatalogItem[] = [
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_risico_map_1796120695912.jpg'),
     description:
-      'Regolamento completo di conquista mondiale su plancia cartografica a 42 territori e 6 continenti: schieramento iniziale, 3 dadi rossi contro 3 blu, mazzo 44 carte con Tris e 14 obiettivi segreti visibili solo al titolare.',
+      'Strategia su mappa a 42 territori e 6 continenti con combattimenti 3 dadi contro 3, mazzo da 44 carte per i Tris di rinforzo e 14 obiettivi segreti.',
     rulesSummary: [
       '42 territori ufficiali, 6 continenti e mappa cartografica su pergamena',
       'Lancio dadi 3 vs 3, mazzo 44 carte territorio (Tris) e 14 obiettivi segreti',
-      'Privacy rigorosa delle carte su ogni dispositivo + Automa CPU in locale',
+      'Obiettivo personale riservato + avversari CPU in modalità locale',
     ],
   },
   {
@@ -97,11 +109,11 @@ const CATALOG_GAMES: GameCatalogItem[] = [
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_parola_segreta_1796120672016.jpg'),
     description:
-      'Due squadre si sfidano su 25 carte parola in italiano. I Capispia sbloccano la vista colori segreta sul proprio telefono e trasmettono un indizio per trovare tutti gli agenti evitando l’Assassino.',
+      'Due squadre si sfidano su una griglia di 25 parole: i Capispia trasmettono indizi mirati per contattare i propri agenti evitando l’Assassino.',
     rulesSummary: [
-      'Griglia 5×5 sincronizzata in tempo reale tra tutti i telefoni',
-      'Vista Capospia protetta da conferma privacy',
-      'Registro indizi condiviso e punteggio automatico Rosso vs Blu',
+      'Griglia 5×5 condivisa tra Squadra Rossa e Squadra Blu',
+      'Mappa colori riservata ai soli Capispia',
+      'Registro indizi e punteggio automatico di squadra',
     ],
   },
   {
@@ -114,11 +126,11 @@ const CATALOG_GAMES: GameCatalogItem[] = [
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_impostore_party_1796120673491.jpg'),
     description:
-      'Ogni invitato riceve sul proprio telefono un celebre luogo veneziano e un ruolo, tranne l’Infiltrato Mascherato che deve bluffare senza farsi scoprire e provare a indovinare il luogo segreto.',
+      'Indagine sociale tra i palazzi di Venezia: scopri chi tra gli invitati è l’Infiltrato Mascherato che ignora il luogo segreto dell’incontro.',
     rulesSummary: [
-      'Ogni telefono legge solo la propria carta segreta (zero sbirciate)',
-      'Domande rompi-ghiaccio, timer e votazione finale del consiglio',
-      'Funziona sia a distanza sia nella stessa stanza',
+      'Carta ruolo e luogo segreto visibili solo al titolare',
+      'Domande rompi-ghiaccio, timer e votazione del consiglio',
+      'Riscatto finale dell’Infiltrato sul luogo segreto',
     ],
   },
   {
@@ -131,11 +143,11 @@ const CATALOG_GAMES: GameCatalogItem[] = [
     status: 'DISPONIBILE',
     imagePath: assetUrl('src/assets/images/game_sfida_cultura_1796120673199.jpg'),
     description:
-      'Sfida il gruppo su Storia, Geografia, Scienze, Arte e Mitologia prima che la clessidra da 20 secondi si esaurisca. Ogni risposta corretta fa avanzare la tua carovana di 2 tappe verso l’Oasi d’Oro.',
+      'Sfida su Storia, Geografia, Scienze, Arte e Mitologia con clessidra da 20 secondi per far avanzare la propria carovana fino all’Oasi d’Oro.',
     rulesSummary: [
-      'Oltre 35 quesiti curati in italiano su 5 categorie',
-      'Percorso della carovana animato e sincronizzato dal vivo',
-      'Clessidra interattiva e Automa CPU deterministico per partite rapide',
+      'Quesiti curati in italiano su 5 materie',
+      'Tracciato della carovana verso il traguardo a 10 tappe',
+      'Clessidra da 20 secondi e avversari CPU per partite rapide',
     ],
   },
 ];
@@ -152,24 +164,32 @@ const COLOR_DOT_CLASSES: Record<PlayerColor, string> = {
 };
 
 const DEFAULT_LOCAL_PLAYERS: TablePlayer[] = [
-  { id: 'p1', name: 'Marco', isBot: false, color: 'red', wins: 1 },
-  { id: 'p2', name: 'Generale CPU 1', isBot: true, color: 'amber', wins: 0 },
-  { id: 'p3', name: 'Generale CPU 2', isBot: true, color: 'blue', wins: 0 },
-  { id: 'p4', name: 'Generale CPU 3', isBot: true, color: 'emerald', wins: 0 },
+  { id: 'p1', name: 'Giocatore', isBot: false, color: 'red', wins: 0 },
+  { id: 'p2', name: 'CPU 1', isBot: true, color: 'amber', wins: 0 },
+  { id: 'p3', name: 'CPU 2', isBot: true, color: 'blue', wins: 0 },
+  { id: 'p4', name: 'CPU 3', isBot: true, color: 'emerald', wins: 0 },
 ];
 
-// Regola rigorosa: 1 solo giocatore umano per telefono (seat 0); gli altri posti in locale sono sempre Automa CPU
+// Regola rigorosa: 1 solo giocatore umano per telefono (seat 0); gli altri posti in locale sono sempre CPU
 function normalizeSinglePhonePlayers(list: TablePlayer[]): TablePlayer[] {
   let humanAssigned = false;
   return list.map((p, idx) => {
-    const cleanName = p.name === 'Comandante IA' ? 'Automa CPU' : p.name;
+    const isLegacyMockHuman = p.name === 'Marco';
+    const cleanName = isLegacyMockHuman
+      ? 'Giocatore'
+      : p.name === 'Comandante IA'
+      ? 'CPU'
+      : p.name.replace(/^Generale CPU\s*/i, 'CPU ').replace(/^Automa CPU\s*/i, 'CPU ');
+    const cleanWins = isLegacyMockHuman && p.wins === 1 ? 0 : p.wins;
+
     if (!humanAssigned && (!p.isBot || idx === 0)) {
       humanAssigned = true;
-      return { ...p, name: cleanName, isBot: false };
+      return { ...p, name: cleanName, wins: cleanWins, isBot: false };
     }
     return {
       ...p,
       name: cleanName,
+      wins: cleanWins,
       isBot: true,
     };
   });
@@ -226,6 +246,17 @@ export default function App() {
   const [newPlayerName, setNewPlayerName] = useState<string>('');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [showGitHubModal, setShowGitHubModal] = useState<boolean>(false);
+  const [showQrModal, setShowQrModal] = useState<boolean>(false);
+  const [showTournamentModal, setShowTournamentModal] = useState<boolean>(false);
+  const [localTournament, setLocalTournament] = useState<TournamentState | null>(() => {
+    try {
+      const saved = localStorage.getItem('tavolo_sociale_tournament');
+      return saved ? (JSON.parse(saved) as TournamentState) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [selectedRulesGame, setSelectedRulesGame] = useState<GameCatalogItem | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   // Auth listener
@@ -256,6 +287,18 @@ export default function App() {
       // Ignore
     }
   }, [localPlayers]);
+
+  useEffect(() => {
+    try {
+      if (localTournament) {
+        localStorage.setItem('tavolo_sociale_tournament', JSON.stringify(localTournament));
+      } else {
+        localStorage.removeItem('tavolo_sociale_tournament');
+      }
+    } catch {
+      // Ignore
+    }
+  }, [localTournament]);
 
   // Subscribe to Active Online Room in Firestore
   useEffect(() => {
@@ -402,10 +445,79 @@ export default function App() {
     }
   };
 
+  const activeTournament: TournamentState | null = useMemo(() => {
+    if (isInOnlineRoom && onlineRoom) {
+      const remoteT = onlineRoom.gameState?.tournamentState as TournamentState | undefined;
+      return remoteT && remoteT.active ? remoteT : null;
+    }
+    return localTournament && localTournament.active ? localTournament : null;
+  }, [isInOnlineRoom, onlineRoom, localTournament]);
+
+  const remoteReaction: TableReactionPayload | null = useMemo(() => {
+    if (isInOnlineRoom && onlineRoom?.gameState?.tableReaction) {
+      return onlineRoom.gameState.tableReaction as TableReactionPayload;
+    }
+    return null;
+  }, [isInOnlineRoom, onlineRoom?.gameState?.tableReaction]);
+
+  const getPreservedRoomMeta = (sourceState?: Record<string, unknown>) => {
+    const base = sourceState || onlineRoom?.gameState || {};
+    const meta: Record<string, unknown> = {};
+    if (base.tableReaction !== undefined) {
+      meta.tableReaction = base.tableReaction;
+    }
+    if (base.tournamentState !== undefined) {
+      meta.tournamentState = base.tournamentState;
+    }
+    return meta;
+  };
+
+  const handlePushOnlineGameState = async (state: Record<string, unknown>) => {
+    if (!onlineRoom) return;
+    await updateRoomGameState(onlineRoom.roomId, {
+      ...getPreservedRoomMeta(),
+      ...state,
+    });
+  };
+
+  const handleMutateOnlineGameState = async (
+    mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+  ): Promise<Record<string, unknown> | null> => {
+    if (!onlineRoom) return null;
+    return await mutateRoomGameState(onlineRoom.roomId, (current) => {
+      const next = mutator(current);
+      if (!next) return null;
+      return {
+        ...getPreservedRoomMeta(current),
+        ...next,
+      };
+    });
+  };
+
+  const syncTournamentState = async (nextTournament: TournamentState | null) => {
+    if (isInOnlineRoom && onlineRoom) {
+      await mutateRoomGameState(onlineRoom.roomId, (current) => ({
+        ...current,
+        tournamentState: nextTournament,
+      }));
+    } else {
+      setLocalTournament(nextTournament);
+    }
+  };
+
+  const handleSendOnlineReaction = async (payload: TableReactionPayload) => {
+    if (isInOnlineRoom && onlineRoom) {
+      await mutateRoomGameState(onlineRoom.roomId, (current) => ({
+        ...current,
+        tableReaction: payload,
+      }));
+    }
+  };
+
   const handleLaunchGame = async (gameId: ActiveView) => {
     if (gameId === 'HOME') {
       if (isInOnlineRoom && isOnlineHost && onlineRoom) {
-        await switchRoomGame(onlineRoom.roomId, 'LOBBY', {});
+        await switchRoomGame(onlineRoom.roomId, 'LOBBY', getPreservedRoomMeta());
       }
       setActiveView('HOME');
       return;
@@ -416,11 +528,79 @@ export default function App() {
         setRoomError(`Solo l’organizzatore (${onlineRoom.hostName}) può avviare un nuovo gioco per tutti i telefoni nella stanza.`);
         return;
       }
-      await switchRoomGame(onlineRoom.roomId, gameId as RoomGameType, {});
+      await switchRoomGame(onlineRoom.roomId, gameId as RoomGameType, getPreservedRoomMeta());
       setActiveView(gameId);
     } else {
       setActiveView(gameId);
     }
+  };
+
+  const handleStartTournament = async (title: string, stages: TournamentGameId[]) => {
+    const initialPoints: Record<string, number> = {};
+    activePlayers.forEach((p) => {
+      initialPoints[p.id] = 0;
+    });
+    const newTournament: TournamentState = {
+      active: true,
+      title,
+      stages,
+      currentStageIndex: 0,
+      pointsByPlayer: initialPoints,
+      stageWinners: stages.map(() => null),
+      completed: false,
+    };
+
+    if (isInOnlineRoom && onlineRoom) {
+      if (!isOnlineHost) return;
+      await switchRoomGame(onlineRoom.roomId, stages[0] as RoomGameType, {
+        ...getPreservedRoomMeta(),
+        tournamentState: newTournament,
+      });
+      setActiveView(stages[0]);
+    } else {
+      setLocalTournament(newTournament);
+      setActiveView(stages[0]);
+    }
+  };
+
+  const handleLaunchTournamentStage = async (stageIndex: number) => {
+    if (!activeTournament) return;
+    const clampedIdx = Math.max(0, Math.min(activeTournament.stages.length - 1, stageIndex));
+    const targetGame = activeTournament.stages[clampedIdx];
+    const updatedTournament: TournamentState = {
+      ...activeTournament,
+      currentStageIndex: clampedIdx,
+    };
+
+    if (isInOnlineRoom && onlineRoom) {
+      if (!isOnlineHost) return;
+      await switchRoomGame(onlineRoom.roomId, targetGame as RoomGameType, {
+        ...getPreservedRoomMeta(),
+        tournamentState: updatedTournament,
+      });
+      setActiveView(targetGame);
+    } else {
+      setLocalTournament(updatedTournament);
+      setActiveView(targetGame);
+    }
+  };
+
+  const handleNextTournamentStage = async () => {
+    if (!activeTournament) return;
+    const nextIdx = activeTournament.currentStageIndex + 1;
+    if (nextIdx >= activeTournament.stages.length) {
+      const completedState: TournamentState = {
+        ...activeTournament,
+        completed: true,
+      };
+      await syncTournamentState(completedState);
+      return;
+    }
+    await handleLaunchTournamentStage(nextIdx);
+  };
+
+  const handleEndTournament = async () => {
+    await syncTournamentState(null);
   };
 
   const handleRecordWin = (playerId: string) => {
@@ -431,6 +611,27 @@ export default function App() {
       setLocalPlayers((prev) =>
         prev.map((p) => (p.id === playerId ? { ...p, wins: p.wins + 1 } : p))
       );
+    }
+
+    if (activeTournament && activeTournament.active && !activeTournament.completed) {
+      const stageIdx = activeTournament.currentStageIndex;
+      if (!activeTournament.stageWinners[stageIdx]) {
+        const nextPoints = { ...activeTournament.pointsByPlayer };
+        activePlayers.forEach((p) => {
+          const prevPts = nextPoints[p.id] ?? 0;
+          nextPoints[p.id] = prevPts + (p.id === playerId ? 3 : 1);
+        });
+        const nextStageWinners = [...activeTournament.stageWinners];
+        nextStageWinners[stageIdx] = playerId;
+        const isLastStage = stageIdx >= activeTournament.stages.length - 1;
+        const nextTournament: TournamentState = {
+          ...activeTournament,
+          pointsByPlayer: nextPoints,
+          stageWinners: nextStageWinners,
+          completed: isLastStage,
+        };
+        void syncTournamentState(nextTournament);
+      }
     }
   };
 
@@ -444,13 +645,13 @@ export default function App() {
 
   const handleAddLocalPlayer = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = newPlayerName.trim() || `Automa CPU ${localPlayers.length}`;
-    if (localPlayers.length >= 8) return;
+    const trimmed = newPlayerName.trim() || `CPU ${localPlayers.length}`;
+    if (localPlayers.length >= 12) return;
     const used = new Set(localPlayers.map((p) => p.color));
     const nextColor =
       PLAYER_COLORS.find((c) => !used.has(c)) ||
       PLAYER_COLORS[localPlayers.length % PLAYER_COLORS.length];
-    // Regola 1 giocatore per telefono: ogni avversario aggiunto sullo stesso telefono è un Automa CPU
+    // Regola 1 giocatore per telefono: ogni avversario aggiunto sullo stesso telefono è un CPU
     setLocalPlayers((prev) =>
       normalizeSinglePhonePlayers([
         ...prev,
@@ -458,6 +659,30 @@ export default function App() {
       ])
     );
     setNewPlayerName('');
+  };
+
+  const handleSetLocalPlayerCount = (targetCount: number) => {
+    const clamped = Math.max(2, Math.min(12, Math.round(targetCount)));
+    setLocalPlayers((prev) => {
+      const normalized = normalizeSinglePhonePlayers(prev);
+      if (normalized.length === clamped) return normalized;
+      if (normalized.length > clamped) {
+        return normalized.slice(0, clamped);
+      }
+      const next = [...normalized];
+      while (next.length < clamped) {
+        const cpuNum = next.length;
+        const color = PLAYER_COLORS[next.length % PLAYER_COLORS.length];
+        next.push({
+          id: `p${cpuNum + 1}`,
+          name: `CPU ${cpuNum}`,
+          isBot: true,
+          color,
+          wins: 0,
+        });
+      }
+      return normalizeSinglePhonePlayers(next);
+    });
   };
 
   return (
@@ -477,7 +702,7 @@ export default function App() {
             Tavolo Sociale
           </button>
 
-          {/* Zone 2: 5 concise single-line text navigation links */}
+          {/* Zone 2: Concise single-line text navigation links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-300">
             <a
               href="#catalogo-giochi"
@@ -486,30 +711,25 @@ export default function App() {
                 activeView === 'HOME' ? 'text-amber-300' : ''
               }`}
             >
-              Giochi
+              Catalogo Giochi
             </a>
             <a
               href="#stanza-multiplayer"
               onClick={() => setActiveView('HOME')}
               className="hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              {isInOnlineRoom ? `Stanza ${onlineRoom?.roomId}` : 'Stanze Online'}
+              {isInOnlineRoom ? `Stanza ${onlineRoom?.roomId}` : 'Modalità & Giocatori'}
             </a>
             <button
-              onClick={() => void handleLaunchGame('TOMBOLA')}
-              className={`hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'TOMBOLA' ? 'text-amber-300 underline' : ''
-              }`}
+              onClick={() => setShowTournamentModal(true)}
+              className="inline-flex items-center gap-1.5 hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Tombola
-            </button>
-            <button
-              onClick={() => void handleLaunchGame('RISICO')}
-              className={`hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'RISICO' ? 'text-amber-300 underline' : ''
-              }`}
-            >
-              WarWorld
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>
+                {activeTournament
+                  ? `Torneo (${activeTournament.currentStageIndex + 1}/${activeTournament.stages.length})`
+                  : 'Torneo Serata'}
+              </span>
             </button>
             <button
               onClick={() => setShowGitHubModal(true)}
@@ -519,8 +739,42 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Quick Table Chip on Mobile + Primary Action */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowTournamentModal(true)}
+              className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                activeTournament
+                  ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                  : 'bg-[#16201a] border-stone-700/90 text-stone-200'
+              }`}
+              title="Torneo Serata"
+            >
+              <Trophy className="w-3 h-3 text-amber-400" />
+              <span>
+                {activeTournament
+                  ? `${activeTournament.currentStageIndex + 1}/${activeTournament.stages.length}`
+                  : 'Torneo'}
+              </span>
+            </button>
+            <a
+              href="#stanza-multiplayer"
+              onClick={() => setActiveView('HOME')}
+              className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#16201a] border border-stone-700/90 text-[11px] font-medium text-stone-200 whitespace-nowrap"
+            >
+              {isInOnlineRoom ? (
+                <>
+                  <Wifi className="w-3 h-3 text-emerald-400" />
+                  <span className="font-mono-num text-amber-300">{onlineRoom?.roomId}</span>
+                </>
+              ) : (
+                <>
+                  <Users className="w-3 h-3 text-amber-400" />
+                  <span>Tavolo ({localPlayers.length})</span>
+                </>
+              )}
+            </a>
             <PWAInstallButton />
           </div>
         </div>
@@ -544,12 +798,21 @@ export default function App() {
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold cursor-pointer"
+                title="Mostra QR Code d'invito"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>QR</span>
+              </button>
+              <button
                 onClick={handleCopyInviteLink}
                 className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded bg-emerald-900/75 hover:bg-emerald-800 text-emerald-100 font-medium cursor-pointer"
               >
                 {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{copiedInvite ? 'Link Copiato!' : 'Copia Link Invito'}</span>
-                <span className="sm:hidden">{copiedInvite ? 'Copiato' : 'Invita'}</span>
+                <span className="hidden sm:inline">{copiedInvite ? 'Link Copiato!' : 'Copia Link'}</span>
+                <span className="sm:hidden">{copiedInvite ? 'Copiato' : 'Link'}</span>
               </button>
               <button
                 onClick={() => void handleLeaveRoom()}
@@ -562,6 +825,17 @@ export default function App() {
         </div>
       )}
 
+      {/* Active Tournament Top Banner */}
+      {activeTournament && (
+        <TournamentTopBanner
+          tournament={activeTournament}
+          players={activePlayers}
+          canControl={!isInOnlineRoom || isOnlineHost}
+          onOpenModal={() => setShowTournamentModal(true)}
+          onAdvanceStage={() => void handleNextTournamentStage()}
+        />
+      )}
+
       {/* Main Content Area */}
       <main className="flex-1 pb-safe">
         {activeView === 'TOMBOLA' && (
@@ -569,18 +843,11 @@ export default function App() {
             players={activePlayers}
             onBackToLobby={() => void handleLaunchGame('HOME')}
             onRecordWin={handleRecordWin}
+            onSetLocalPlayerCount={!isInOnlineRoom ? handleSetLocalPlayerCount : undefined}
             onlineRoom={onlineRoom}
             currentUid={authUser?.uid}
-            onPushGameState={
-              onlineRoom
-                ? (state) => updateRoomGameState(onlineRoom.roomId, state)
-                : undefined
-            }
-            onMutateGameState={
-              onlineRoom
-                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
-                : undefined
-            }
+            onPushGameState={onlineRoom ? handlePushOnlineGameState : undefined}
+            onMutateGameState={onlineRoom ? handleMutateOnlineGameState : undefined}
           />
         )}
 
@@ -592,16 +859,8 @@ export default function App() {
             onlineRoom={onlineRoom}
             currentUid={authUser?.uid}
             mySecret={mySecret}
-            onPushGameState={
-              onlineRoom
-                ? (state) => updateRoomGameState(onlineRoom.roomId, state)
-                : undefined
-            }
-            onMutateGameState={
-              onlineRoom
-                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
-                : undefined
-            }
+            onPushGameState={onlineRoom ? handlePushOnlineGameState : undefined}
+            onMutateGameState={onlineRoom ? handleMutateOnlineGameState : undefined}
             onDealSecret={
               onlineRoom
                 ? (uid, payload) => dealPlayerSecret(onlineRoom.roomId, uid, 'RISICO', payload)
@@ -617,16 +876,8 @@ export default function App() {
             onRecordWin={handleRecordWin}
             onlineRoom={onlineRoom}
             currentUid={authUser?.uid}
-            onPushGameState={
-              onlineRoom
-                ? (state) => updateRoomGameState(onlineRoom.roomId, state)
-                : undefined
-            }
-            onMutateGameState={
-              onlineRoom
-                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
-                : undefined
-            }
+            onPushGameState={onlineRoom ? handlePushOnlineGameState : undefined}
+            onMutateGameState={onlineRoom ? handleMutateOnlineGameState : undefined}
           />
         )}
 
@@ -638,16 +889,8 @@ export default function App() {
             onlineRoom={onlineRoom}
             currentUid={authUser?.uid}
             mySecret={mySecret}
-            onPushGameState={
-              onlineRoom
-                ? (state) => updateRoomGameState(onlineRoom.roomId, state)
-                : undefined
-            }
-            onMutateGameState={
-              onlineRoom
-                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
-                : undefined
-            }
+            onPushGameState={onlineRoom ? handlePushOnlineGameState : undefined}
+            onMutateGameState={onlineRoom ? handleMutateOnlineGameState : undefined}
             onDealSecret={
               onlineRoom
                 ? (uid, payload) =>
@@ -664,16 +907,8 @@ export default function App() {
             onRecordWin={handleRecordWin}
             onlineRoom={onlineRoom}
             currentUid={authUser?.uid}
-            onPushGameState={
-              onlineRoom
-                ? (state) => updateRoomGameState(onlineRoom.roomId, state)
-                : undefined
-            }
-            onMutateGameState={
-              onlineRoom
-                ? (mutator) => mutateRoomGameState(onlineRoom.roomId, mutator)
-                : undefined
-            }
+            onPushGameState={onlineRoom ? handlePushOnlineGameState : undefined}
+            onMutateGameState={onlineRoom ? handleMutateOnlineGameState : undefined}
           />
         )}
 
@@ -699,54 +934,54 @@ export default function App() {
               </div>
             )}
 
-            {/* Section 1: Clean, Focused Hero */}
-            <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center">
-              <div className="lg:col-span-6 space-y-4 sm:space-y-6">
-                <div className="space-y-3 sm:space-y-4">
-                  <div className="text-xs sm:text-sm text-amber-400 font-medium">
-                    5 giochi di società &middot; Da telefono o sullo stesso tavolo
+            {/* Section 1: Clean, Focused Hero (Ultra-compact on mobile so games appear above the fold) */}
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-12 items-center">
+              <div className="lg:col-span-6 space-y-3 sm:space-y-6">
+                <div className="space-y-1.5 sm:space-y-4">
+                  <div className="text-[11px] sm:text-sm text-amber-400 font-medium">
+                    Sala Giochi Digitale &middot; 1 Giocatore per Smartphone
                   </div>
                   <h1
-                    className="text-3xl sm:text-5xl font-display font-bold text-stone-100 leading-[1.12] tracking-tight"
+                    className="text-2xl sm:text-5xl font-display font-bold text-stone-100 leading-[1.14] tracking-tight"
                     style={{ textWrap: 'balance' }}
                   >
-                    Scegli un gioco e siediti al tavolo.
+                    I grandi classici da tavolo, pronti su ogni schermo.
                   </h1>
-                  <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-                    Gioca subito in locale con amici e famiglia, oppure apri una stanza online per collegare ogni smartphone in tempo reale.
+                  <p className="text-xs sm:text-base text-stone-300 leading-relaxed max-w-xl">
+                    Cartelle della Tombola, obiettivi segreti di WarWorld e ruoli di Maschera Veneziana restano privati sul tuo dispositivo, in stanza online o contro avversari CPU.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 pt-0.5">
                   <a
                     href="#catalogo-giochi"
-                    className="inline-flex items-center justify-center gap-2 px-4 sm:px-6 min-h-[44px] py-2.5 sm:py-3 rounded-lg brass-plaque hover:brightness-110 font-bold text-xs sm:text-sm transition-all whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-6 min-h-[42px] sm:min-h-[44px] py-2 sm:py-3 rounded-lg brass-plaque hover:brightness-110 font-bold text-xs sm:text-sm transition-all whitespace-nowrap shrink-0"
                   >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Scegli un gioco</span>
+                    <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+                    <span>Esplora i 5 Giochi</span>
                   </a>
                   <a
                     href="#stanza-multiplayer"
                     onClick={() => setPlayMode('ONLINE')}
-                    className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 min-h-[44px] py-2.5 sm:py-3 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-100 font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-5 min-h-[42px] sm:min-h-[44px] py-2 sm:py-3 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-stone-700 text-stone-100 font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Wifi className="w-4 h-4 text-emerald-400" />
-                    <span>{isInOnlineRoom ? `Stanza ${onlineRoom?.roomId}` : 'Stanza online'}</span>
+                    <Wifi className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+                    <span>{isInOnlineRoom ? `Stanza ${onlineRoom?.roomId}` : 'Crea o Entra in Stanza'}</span>
                   </a>
                 </div>
 
-                <div className="pt-4 border-t border-stone-800/80 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
-                  <span>100% gratuito</span>
+                <div className="hidden sm:flex pt-4 border-t border-stone-800/80 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
+                  <span>Accesso libero</span>
                   <span aria-hidden="true">&middot;</span>
-                  <span>Motori locali senza IA</span>
+                  <span>Regole ufficiali</span>
                   <span aria-hidden="true">&middot;</span>
-                  <span>Installabile come PWA</span>
+                  <span>App installabile (PWA)</span>
                 </div>
               </div>
 
-              {/* Hero Visual */}
-              <div className="lg:col-span-6">
-                <div className="aspect-[21/10] sm:aspect-[16/10] w-full rounded-xl sm:rounded-2xl overflow-hidden border border-stone-800 bg-[#16201a] relative shadow-2xl">
+              {/* Hero Visual (Displayed from sm+ so mobile immediately shows the 5 games above the fold) */}
+              <div className="hidden sm:block lg:col-span-6">
+                <div className="aspect-[16/10] w-full rounded-2xl overflow-hidden border border-stone-800 bg-[#16201a] relative shadow-2xl">
                   {!brokenImages['hero'] ? (
                     <img
                       src={HERO_IMAGE}
@@ -760,55 +995,62 @@ export default function App() {
                       <Dices className="w-16 h-16 text-amber-500/40" />
                     </div>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-3.5 sm:p-6">
-                    <div className="text-[11px] sm:text-xs font-mono-num text-amber-300">
-                      {isInOnlineRoom
-                        ? `Stanza Online ${onlineRoom?.roomId} · ${onlinePlayersList.length} collegati`
-                        : `Tavolo Locale · ${localPlayers.length} giocatori pronti`}
-                    </div>
-                    <div className="text-xs sm:text-base font-medium text-stone-100 mt-0.5 truncate">
-                      {activePlayers.map((p) => p.name).join(', ')}
-                    </div>
-                  </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#121a16]/50 via-transparent to-transparent pointer-events-none" />
                 </div>
               </div>
             </section>
 
-            {/* Section 2: I 5 Giochi — Subito in primo piano */}
-            <section id="catalogo-giochi" className="space-y-4 sm:space-y-6 scroll-mt-20">
-              <div className="flex flex-wrap items-end justify-between gap-3 pb-3 sm:pb-4 border-b border-stone-800/80">
-                <div className="space-y-0.5 sm:space-y-1">
-                  <h2 className="text-xl sm:text-3xl font-display font-bold text-stone-100">
-                    Scegli a cosa giocare
+            {/* Section 2: Catalogo Giochi (Horizontal App-Cards on Mobile, 3-Col Vertical Cards on Desktop) */}
+            <section id="catalogo-giochi" className="space-y-3 sm:space-y-6 scroll-mt-20">
+              <div className="flex flex-wrap items-end justify-between gap-2 pb-2.5 sm:pb-4 border-b border-stone-800/80">
+                <div className="space-y-0.5">
+                  <h2 className="text-lg sm:text-3xl font-display font-bold text-stone-100">
+                    Catalogo Giochi
                   </h2>
-                  <p className="text-xs sm:text-sm text-stone-400">
-                    {isInOnlineRoom
-                      ? `Stanza ${onlineRoom?.roomId}: l'organizzatore sceglie il gioco per tutti i telefoni.`
-                      : 'Tutti e 5 i giochi funzionano subito in locale oppure in stanza online.'}
-                  </p>
+                  {isInOnlineRoom && (
+                    <p className="text-xs sm:text-sm text-emerald-400">
+                      Stanza {onlineRoom?.roomId} attiva ({onlinePlayersList.length} partecipanti collegati)
+                    </p>
+                  )}
                 </div>
 
-                <a
-                  href="#stanza-multiplayer"
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#16201a] hover:bg-stone-800 border border-stone-800 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
-                  <span>
-                    {isInOnlineRoom
-                      ? `Gestisci Stanza (${onlinePlayersList.length})`
-                      : `Giocatori (${localPlayers.length})`}
-                  </span>
-                </a>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTournamentModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      {activeTournament
+                        ? `Torneo (${activeTournament.currentStageIndex + 1}/${activeTournament.stages.length})`
+                        : 'Torneo Serata'}
+                    </span>
+                  </button>
+
+                  <a
+                    href="#stanza-multiplayer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-[#16201a] hover:bg-stone-800 border border-stone-800 text-xs font-medium text-stone-200 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      {isInOnlineRoom
+                        ? `Stanza (${onlinePlayersList.length})`
+                        : `Modalità & Tavolo (${localPlayers.length})`}
+                    </span>
+                  </a>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-6">
                 {CATALOG_GAMES.map((game) => (
                   <article
                     key={game.id}
-                    className="group rounded-xl bg-[#16201a] border border-stone-800/90 hover:border-amber-500/60 transition-colors overflow-hidden flex flex-col justify-between"
+                    className="group rounded-xl bg-[#16201a] border border-stone-800/90 hover:border-amber-500/60 transition-colors overflow-hidden flex flex-col justify-between p-2.5 sm:p-0 gap-2.5 sm:gap-0"
                   >
-                    <div>
-                      <div className="aspect-[21/9] sm:aspect-[16/10] w-full bg-[#101814] relative overflow-hidden">
+                    <div className="flex sm:block gap-3 items-start">
+                      {/* Thumbnail on mobile (w-22 square), Banner on sm+ */}
+                      <div className="w-20 h-20 sm:w-full sm:h-auto sm:aspect-[16/10] rounded-lg sm:rounded-none bg-[#101814] relative overflow-hidden shrink-0 border border-stone-800/80 sm:border-0">
                         {!brokenImages[game.id] ? (
                           <img
                             src={game.imagePath}
@@ -821,14 +1063,14 @@ export default function App() {
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-baize-felt">
-                            <Sparkles className="w-10 h-10 text-amber-500/40" />
+                            <Sparkles className="w-7 h-7 sm:w-10 sm:h-10 text-amber-500/40" />
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#16201a] via-transparent to-transparent opacity-80" />
+                        <div className="hidden sm:block absolute inset-0 bg-gradient-to-t from-[#16201a] via-transparent to-transparent opacity-80" />
                       </div>
 
-                      <div className="p-3.5 sm:p-5 space-y-1.5 sm:space-y-2.5">
-                        <div className="text-[11px] sm:text-xs text-amber-400/95 font-medium truncate">
+                      <div className="min-w-0 flex-1 sm:p-5 space-y-1 sm:space-y-2.5">
+                        <div className="text-[10px] sm:text-xs text-amber-400/95 font-medium truncate">
                           <span>{game.category}</span>
                           <span className="mx-1.5 text-stone-600" aria-hidden="true">&middot;</span>
                           <span className="text-stone-400">{game.playersRange}</span>
@@ -836,27 +1078,38 @@ export default function App() {
                           <span className="text-stone-400">{game.duration}</span>
                         </div>
 
-                        <h3 className="text-lg sm:text-xl font-display font-bold text-stone-100">
+                        <h3 className="text-base sm:text-xl font-display font-bold text-stone-100 leading-snug truncate sm:whitespace-normal">
                           {game.title}
                         </h3>
 
-                        <p className="text-xs sm:text-sm text-stone-300/90 leading-relaxed line-clamp-2">
+                        <p className="text-xs sm:text-sm text-stone-300/90 leading-snug sm:leading-relaxed line-clamp-2">
                           {game.description}
                         </p>
                       </div>
                     </div>
 
-                    <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-1 sm:pt-2">
+                    <div className="flex items-center gap-2 sm:px-5 sm:pb-5 sm:pt-1">
                       <button
+                        type="button"
                         onClick={() => void handleLaunchGame(game.id)}
-                        className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-stone-950 font-semibold text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                        className="flex-1 flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[44px] py-2 sm:py-2.5 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-stone-950 font-semibold text-xs sm:text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                         <span>
                           {isInOnlineRoom
-                            ? `Avvia per la Stanza (${onlinePlayersList.length})`
+                            ? `Avvia (${onlinePlayersList.length})`
                             : 'Gioca'}
                         </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRulesGame(game)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[44px] px-3 rounded-lg bg-[#101814] hover:bg-stone-800 border border-stone-700/90 text-stone-200 hover:text-amber-300 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        title={`Regole di ${game.title}`}
+                      >
+                        <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Regole</span>
                       </button>
                     </div>
                   </article>
@@ -872,10 +1125,12 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-stone-800/80">
                 <div className="space-y-1">
                   <h2 className="text-2xl font-display font-bold text-stone-100">
-                    Configura il Tavolo
+                    Modalità e Giocatori
                   </h2>
                   <p className="text-sm text-stone-400">
-                    Collega gli smartphone degli amici in una stanza online oppure gestisci i giocatori in locale.
+                    {playMode === 'ONLINE'
+                      ? 'Stanza multi-dispositivo sincronizzata in tempo reale.'
+                      : 'Partita su questo dispositivo contro avversari CPU.'}
                   </p>
                 </div>
 
@@ -901,7 +1156,7 @@ export default function App() {
                     }`}
                   >
                     <Users className="w-3.5 h-3.5" />
-                    <span>Tavolo Locale</span>
+                    <span>Locale vs CPU</span>
                   </button>
                 </div>
               </div>
@@ -918,7 +1173,7 @@ export default function App() {
                   <div className="lg:col-span-6 space-y-5">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-sm font-medium text-stone-200">
-                        {authUser ? `Account: ${authUser.displayName || 'Connesso'}` : 'Account richiesto per il multiplayer'}
+                        {authUser ? `Account: ${authUser.displayName || 'Connesso'}` : 'Accesso richiesto per le stanze online'}
                       </span>
                       {authUser ? (
                         <button
@@ -949,7 +1204,7 @@ export default function App() {
                         value={nickname}
                         onChange={(e) => setNickname(e.target.value)}
                         maxLength={30}
-                        placeholder="Es. Emiliano..."
+                        placeholder="Inserisci il tuo nome..."
                         className="w-full px-3.5 py-2.5 rounded-lg bg-[#101814] border border-stone-700 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500"
                       />
                     </div>
@@ -962,12 +1217,12 @@ export default function App() {
                           className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 font-semibold text-sm transition-colors cursor-pointer"
                         >
                           <Plus className="w-4 h-4" />
-                          <span>{authUser ? 'Crea Nuova Stanza Online' : 'Accedi con Google e Crea Stanza'}</span>
+                          <span>{authUser ? 'Crea Nuova Stanza' : 'Accedi e Crea Stanza'}</span>
                         </button>
 
                         <form onSubmit={(e) => void handleJoinRoom(e)} className="pt-4 border-t border-stone-800/80 space-y-2">
                           <label htmlFor="join-room-code" className="block text-xs text-stone-400">
-                            Oppure inserisci un codice stanza ricevuto da un amico
+                            Hai già un codice invito?
                           </label>
                           <div className="flex items-center gap-2">
                             <input
@@ -975,7 +1230,7 @@ export default function App() {
                               type="text"
                               value={joinCodeInput}
                               onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                              placeholder="TAVOLO-4821"
+                              placeholder="Codice stanza..."
                               maxLength={32}
                               className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#101814] border border-stone-700 font-mono-num text-sm text-amber-300 placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
                             />
@@ -998,17 +1253,25 @@ export default function App() {
                             {onlineRoom?.roomId}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowQrModal(true)}
+                            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-xs cursor-pointer whitespace-nowrap"
+                          >
+                            <QrCode className="w-4 h-4" />
+                            <span>QR Code Tavolo</span>
+                          </button>
                           <button
                             onClick={handleCopyInviteLink}
                             className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs cursor-pointer whitespace-nowrap"
                           >
                             {copiedInvite ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
-                            <span>{copiedInvite ? 'Link Copiato!' : 'Condividi Link Invito'}</span>
+                            <span>{copiedInvite ? 'Link Copiato!' : 'Condividi Link'}</span>
                           </button>
                           <button
                             onClick={() => void handleLeaveRoom()}
-                            className="px-4 py-2.5 rounded-lg bg-stone-900 hover:bg-red-950/60 border border-stone-700 text-stone-300 hover:text-red-200 text-xs font-medium cursor-pointer whitespace-nowrap"
+                            className="px-3.5 py-2.5 rounded-lg bg-stone-900 hover:bg-red-950/60 border border-stone-700 text-stone-300 hover:text-red-200 text-xs font-medium cursor-pointer whitespace-nowrap"
                           >
                             {isOnlineHost ? 'Chiudi Stanza' : 'Esci'}
                           </button>
@@ -1023,7 +1286,7 @@ export default function App() {
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
                           <h3 className="text-base font-display font-semibold text-stone-100">
-                            Giocatori collegati ({onlinePlayersList.length}/8)
+                            Giocatori collegati ({onlinePlayersList.length}/12)
                           </h3>
                           <span className="text-xs font-mono-num text-emerald-400">
                             In diretta
@@ -1041,7 +1304,7 @@ export default function App() {
                                     COLOR_DOT_CLASSES[player.color]
                                   }`}
                                 >
-                                  0{idx + 1}
+                                  {String(idx + 1).padStart(2, '0')}
                                 </div>
                                 <div className="min-w-0">
                                   <div className="text-sm font-semibold text-stone-100 truncate">
@@ -1058,8 +1321,8 @@ export default function App() {
                       </div>
                     ) : (
                       <MobileCollapsible
-                        title="Come giocare da più telefoni"
-                        summary="3 passi rapidi · Crea stanza, condividi link, carte private"
+                        title="Come funziona la Stanza Online"
+                        summary="3 passi · Codice stanza, invito rapido, schermo privato"
                         defaultOpen={false}
                         alwaysOpenOn="lg"
                         className="rounded-xl bg-[#101814] lg:bg-transparent border border-stone-800 lg:border-0"
@@ -1068,21 +1331,21 @@ export default function App() {
                       >
                         <ol className="divide-y divide-stone-800/70 text-sm text-stone-300">
                           <li className="py-2.5 first:pt-0 space-y-1">
-                            <div className="text-xs font-mono-num text-amber-400">01. Crea una stanza</div>
+                            <div className="text-xs font-mono-num text-amber-400">01. Genera il codice</div>
                             <p className="text-xs text-stone-300 leading-relaxed">
-                              Accedi con Google e genera un codice stanza (es. <span className="font-mono-num text-amber-200">TAVOLO-4821</span>).
+                              L’organizzatore accede con Google e apre una nuova stanza.
                             </p>
                           </li>
                           <li className="py-2.5 space-y-1">
-                            <div className="text-xs font-mono-num text-amber-400">02. Invita gli amici</div>
+                            <div className="text-xs font-mono-num text-amber-400">02. Condividi l’invito</div>
                             <p className="text-xs text-stone-300 leading-relaxed">
-                              Invia il link su WhatsApp o Telegram: ciascuno entra dal proprio smartphone ovunque si trovi.
+                              Gli amici aprono il link o inseriscono il codice dal proprio telefono.
                             </p>
                           </li>
                           <li className="py-2.5 last:pb-0 space-y-1">
-                            <div className="text-xs font-mono-num text-amber-400">03. Carte segrete su ogni schermo</div>
+                            <div className="text-xs font-mono-num text-amber-400">03. Giocate insieme</div>
                             <p className="text-xs text-stone-300 leading-relaxed">
-                              Cartelle della Tombola, obiettivi di WarWorld e ruoli di Maschera Veneziana restano privati sul singolo dispositivo.
+                              L’organizzatore avvia uno dei 5 giochi per tutti i partecipanti collegati.
                             </p>
                           </li>
                         </ol>
@@ -1096,10 +1359,10 @@ export default function App() {
                   <div className="lg:col-span-5 space-y-5">
                     <div className="p-3.5 rounded-xl bg-[#101814] border border-amber-500/40 text-xs text-stone-300 space-y-1">
                       <div className="font-semibold text-amber-300">
-                        Regola App: 1 Singolo Giocatore per Telefono
+                        1 Singolo Giocatore Umano per Dispositivo
                       </div>
                       <p className="leading-relaxed text-stone-400">
-                        Su un singolo smartphone giochi esclusivamente <strong className="text-stone-200">tu</strong> contro gli avversari <strong className="text-stone-200">Automa CPU</strong>. Per giocare con altri amici umani, apri una <strong className="text-emerald-400">Stanza Online</strong> così ciascuno gioca dal proprio telefono.
+                        In modalità locale giochi contro avversari controllati dalla CPU. Per sfidare altri amici umani usa la scheda <strong className="text-emerald-400">Stanza Online</strong>.
                       </p>
                     </div>
 
@@ -1107,7 +1370,7 @@ export default function App() {
                     {localPlayers[0] && (
                       <div className="space-y-1.5">
                         <label htmlFor="local-owner-name" className="block text-xs text-stone-400">
-                          Il tuo nome su questo telefono (Giocatore Umano)
+                          Il tuo nome
                         </label>
                         <input
                           id="local-owner-name"
@@ -1119,7 +1382,7 @@ export default function App() {
                               prev.map((p, idx) => (idx === 0 ? { ...p, name: val, isBot: false } : p))
                             );
                           }}
-                          placeholder="Il tuo nome..."
+                          placeholder="Inserisci il tuo nome..."
                           maxLength={20}
                           className="w-full px-3.5 py-2.5 rounded-lg bg-[#101814] border border-amber-500/60 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400"
                         />
@@ -1127,25 +1390,43 @@ export default function App() {
                     )}
 
                     <form onSubmit={handleAddLocalPlayer} className="space-y-3 pt-3 border-t border-stone-800/80">
-                      <h3 className="text-sm font-display font-semibold text-stone-100">
-                        Aggiungi Avversario Automa CPU ({localPlayers.length}/8 posti)
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-display font-semibold text-stone-100">
+                          Giocatori al tavolo ({localPlayers.length}/12 posti)
+                        </h3>
+                        <div className="flex items-center gap-1">
+                          {[2, 4, 6, 8, 12].map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => handleSetLocalPlayerCount(cnt)}
+                              className={`px-2 py-0.5 rounded text-[11px] font-mono-num font-bold cursor-pointer transition-colors ${
+                                localPlayers.length === cnt
+                                  ? 'bg-amber-500 text-stone-950'
+                                  : 'bg-[#101814] border border-stone-700 text-stone-300 hover:border-amber-500/60'
+                              }`}
+                            >
+                              {cnt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
                           value={newPlayerName}
                           onChange={(e) => setNewPlayerName(e.target.value)}
-                          placeholder="Nome avversario CPU..."
+                          placeholder="Etichetta CPU (opzionale)..."
                           maxLength={20}
                           className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#101814] border border-stone-700 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-500"
                         />
                         <button
                           type="submit"
-                          disabled={localPlayers.length >= 8}
+                          disabled={localPlayers.length >= 12}
                           className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-stone-950 font-semibold text-xs cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <Plus className="w-4 h-4" />
-                          <span>+ CPU</span>
+                          <span>Aggiungi</span>
                         </button>
                       </div>
                     </form>
@@ -1165,14 +1446,14 @@ export default function App() {
                                 COLOR_DOT_CLASSES[player.color]
                               }`}
                             >
-                              0{index + 1}
+                              {String(index + 1).padStart(2, '0')}
                             </div>
                             <div className="min-w-0">
                               <div className="text-sm font-semibold text-stone-100 truncate">
-                                {player.name || 'Giocatore'} {isPhoneOwner ? '(Tu · Questo Telefono)' : ''}
+                                {player.name || 'Giocatore'} {isPhoneOwner ? '(Tu)' : ''}
                               </div>
                               <div className="text-xs text-stone-400 font-mono-num">
-                                {isPhoneOwner ? 'Giocatore Umano' : 'Automa CPU'} &middot; {player.wins} vittorie
+                                {isPhoneOwner ? 'Umano' : 'CPU'} &middot; {player.wins} vittorie
                               </div>
                             </div>
                           </div>
@@ -1180,7 +1461,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span
                               className="p-2 rounded-lg bg-[#101814] border border-stone-800 text-stone-300"
-                              title={isPhoneOwner ? 'Titolare di questo telefono' : 'Avversario Automa CPU'}
+                              title={isPhoneOwner ? 'Tu' : 'Avversario CPU'}
                             >
                               {isPhoneOwner ? (
                                 <User className="w-4 h-4 text-emerald-400" />
@@ -1245,6 +1526,117 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Game Rules Mobile Bottom-Sheet / Popup Modal */}
+      {selectedRulesGame && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedRulesGame(null)}
+        >
+          <div
+            className="animate-sheet-up w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-[#16201a] border-t sm:border border-stone-700 shadow-2xl overflow-hidden pb-safe"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-11 h-1.5 bg-stone-600/80 rounded-full mx-auto mt-2.5 sm:hidden" />
+
+            <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-stone-800 bg-[#101814]">
+              <div className="min-w-0">
+                <div className="text-[11px] text-amber-400 font-medium">
+                  {selectedRulesGame.category} &middot; {selectedRulesGame.playersRange} &middot; {selectedRulesGame.duration}
+                </div>
+                <h3 className="text-base sm:text-lg font-display font-bold text-stone-100 truncate">
+                  {selectedRulesGame.title}
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedRulesGame(null)}
+                className="inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-stone-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+                <span>Chiudi</span>
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4">
+              <p className="text-xs sm:text-sm text-stone-200 leading-relaxed">
+                {selectedRulesGame.description}
+              </p>
+
+              <div className="rounded-xl bg-[#101814] border border-stone-800 p-3.5 space-y-2">
+                <div className="text-xs font-display font-bold text-amber-300">
+                  Punti chiave del regolamento
+                </div>
+                <ul className="space-y-2 text-xs text-stone-300">
+                  {selectedRulesGame.rulesSummary.map((rule, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{rule}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = selectedRulesGame.id;
+                  setSelectedRulesGame(null);
+                  void handleLaunchGame(targetId);
+                }}
+                className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>
+                  {isInOnlineRoom
+                    ? `Avvia ${selectedRulesGame.title} per la Stanza`
+                    : `Gioca a ${selectedRulesGame.title}`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TableQuickReactions
+        players={activePlayers}
+        myPlayerId={
+          isInOnlineRoom
+            ? authUser?.uid || 'p1'
+            : localPlayers[0]?.id || 'p1'
+        }
+        myPlayerName={
+          isInOnlineRoom
+            ? onlinePlayersList.find((p) => p.id === authUser?.uid)?.name || nickname || 'Giocatore'
+            : localPlayers[0]?.name || 'Giocatore'
+        }
+        isOnline={isInOnlineRoom}
+        remoteReaction={remoteReaction}
+        onBroadcastReaction={handleSendOnlineReaction}
+      />
+
+      {onlineRoom && (
+        <RoomQrModal
+          isOpen={showQrModal}
+          onClose={() => setShowQrModal(false)}
+          roomId={onlineRoom.roomId}
+          playerCount={onlinePlayersList.length}
+        />
+      )}
+
+      <TournamentModal
+        isOpen={showTournamentModal}
+        onClose={() => setShowTournamentModal(false)}
+        players={activePlayers}
+        tournament={activeTournament}
+        canControl={!isInOnlineRoom || isOnlineHost}
+        onStartTournament={(title, stages) => void handleStartTournament(title, stages)}
+        onLaunchStage={(stageIdx) => void handleLaunchTournamentStage(stageIdx)}
+        onEndTournament={() => void handleEndTournament()}
+      />
 
       <OfflineIndicator />
       <GitHubDeployModal isOpen={showGitHubModal} onClose={() => setShowGitHubModal(false)} />

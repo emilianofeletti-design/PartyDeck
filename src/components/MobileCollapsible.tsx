@@ -55,6 +55,7 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
   children,
 }) => {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const isOpen = open !== undefined ? open : internalOpen;
 
   const setPopupOpen = (next: boolean) => {
@@ -64,6 +65,8 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (open === undefined) setInternalOpen(false);
@@ -71,7 +74,10 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, open, onOpenChange]);
 
   const bp = BREAKPOINT_CLASSES[alwaysOpenOn];
@@ -193,36 +199,51 @@ export const MobileCollapsible: React.FC<MobileCollapsibleProps> = ({
             className="animate-sheet-up w-full sm:max-w-xl max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[#161c18] border-t sm:border border-stone-700 shadow-2xl flex flex-col overflow-hidden pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Mobile Bottom-Sheet Grab Handle */}
-            <div className="w-11 h-1.5 bg-stone-600/80 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            {/* Swipeable Mobile Bottom-Sheet Top Zone (Grab Handle + Header) */}
+            <div
+              onTouchStart={(e) => setTouchStartY(e.touches[0]?.clientY ?? null)}
+              onTouchEnd={(e) => {
+                if (touchStartY !== null) {
+                  const endY = e.changedTouches[0]?.clientY ?? touchStartY;
+                  if (endY - touchStartY > 42) {
+                    setPopupOpen(false);
+                  }
+                }
+                setTouchStartY(null);
+              }}
+              className="bg-[#121714] border-b border-stone-800 shrink-0 select-none"
+            >
+              {/* Mobile Bottom-Sheet Grab Handle */}
+              <div className="w-11 h-1.5 bg-stone-600/80 rounded-full mx-auto mt-2.5 sm:hidden" />
 
-            {/* Popup Header */}
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-stone-800 bg-[#121714] shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {icon && <span className="shrink-0">{icon}</span>}
-                <div className="min-w-0">
-                  <div className="text-sm sm:text-base font-display font-bold text-stone-100 truncate">
-                    {title}
-                  </div>
-                  {summary && (
-                    <div className="text-[11px] text-stone-400 truncate mt-0.5">
-                      {summary}
+              {/* Popup Header */}
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {icon && <span className="shrink-0">{icon}</span>}
+                  <div className="min-w-0">
+                    <div className="text-sm sm:text-base font-display font-bold text-stone-100 truncate">
+                      {title}
                     </div>
-                  )}
+                    {summary && (
+                      <div className="text-[11px] text-stone-400 truncate mt-0.5">
+                        {summary}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {rightSlot && <div className="shrink-0">{rightSlot}</div>}
-                <button
-                  type="button"
-                  onClick={() => setPopupOpen(false)}
-                  className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-stone-200 transition-colors cursor-pointer"
-                  aria-label="Chiudi finestra"
-                >
-                  <X className="w-4 h-4" />
-                  <span>Chiudi</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+                  <button
+                    type="button"
+                    onClick={() => setPopupOpen(false)}
+                    className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold text-stone-200 transition-colors cursor-pointer"
+                    aria-label="Chiudi finestra"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Chiudi</span>
+                  </button>
+                </div>
               </div>
             </div>
 

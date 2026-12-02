@@ -79,7 +79,7 @@ service cloud.firestore {
       && isValidRoomStatus(data.status)
       && data.memberUids is list
       && data.memberUids.size() >= 1
-      && data.memberUids.size() <= 8
+      && data.memberUids.size() <= 12
       && data.memberUids[0] is string
       && data.gameState is map
       && data.gameState.keys().size() <= 30

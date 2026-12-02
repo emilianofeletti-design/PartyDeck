@@ -35,6 +35,7 @@ interface TombolaGameProps {
   players: TablePlayer[];
   onBackToLobby: () => void;
   onRecordWin: (playerId: string) => void;
+  onSetLocalPlayerCount?: (count: number) => void;
   onlineRoom?: OnlineRoomDoc | null;
   currentUid?: string | null;
   onPushGameState?: (state: Record<string, unknown>) => Promise<void>;
@@ -876,6 +877,7 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   players: rawPlayers,
   onBackToLobby,
   onRecordWin,
+  onSetLocalPlayerCount,
   onlineRoom,
   currentUid,
   onPushGameState,
@@ -910,6 +912,58 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
   const [localState, setLocalState] = useState<TombolaState>(() =>
     createInitialTombolaState(players)
   );
+
+  // Sincronizza dinamicamente i giocatori CPU in modalità locale durante la fase BUYING (da 2 a 12 giocatori)
+  const playerIdsKey = useMemo(() => players.map((p) => p.id).join(','), [players]);
+  useEffect(() => {
+    if (isOnline) return;
+    setLocalState((curr) => {
+      if (curr.phase !== 'BUYING') return curr;
+      const activeIds = new Set(players.map((p) => p.id));
+      const nextTokens = { ...curr.tokensByPlayer };
+      let nextCards = curr.cards.filter((c) => activeIds.has(c.playerId));
+      let nextReady = curr.readyPlayers.filter((id) => activeIds.has(id));
+      let cursor = curr.nextSerialNumber || 1;
+      const seed = curr.deckSeed || Math.floor(1 + Math.random() * 900_000_000);
+
+      players.forEach((p) => {
+        if (typeof nextTokens[p.id] !== 'number') {
+          nextTokens[p.id] = curr.startingTokens;
+        }
+        if (p.isBot && !nextCards.some((c) => c.playerId === p.id)) {
+          const affordable = Math.floor((nextTokens[p.id] ?? 0) / curr.cardCost);
+          const botCount = Math.min(2, curr.maxCardsPerPlayer, affordable);
+          for (let i = 0; i < botCount; i++) {
+            const sn = allocateNextSerial(nextCards, cursor);
+            if (sn === null) break;
+            nextCards = [
+              ...nextCards,
+              createCardFromDeck(seed, sn, curr.roundNumber, p.id, p.name),
+            ];
+            cursor = (sn % MAX_DECK_SERIAL) + 1;
+          }
+          if (botCount > 0) {
+            nextTokens[p.id] -= botCount * curr.cardCost;
+            if (!nextReady.includes(p.id)) nextReady = [...nextReady, p.id];
+          }
+        }
+      });
+
+      const tabCost = curr.tabelloneOwnerId ? curr.cardCost * 2 : 0;
+      const nextPot = nextCards.length * curr.cardCost + tabCost;
+
+      return {
+        ...curr,
+        deckSeed: seed,
+        nextSerialNumber: cursor,
+        tokensByPlayer: nextTokens,
+        cards: nextCards,
+        readyPlayers: nextReady,
+        potTokens: nextPot,
+        prizes: buildPrizesForPot(nextPot),
+      };
+    });
+  }, [isOnline, playerIdsKey, players]);
 
   const state: TombolaState = useMemo(() => {
     if (isOnline && isTombolaState(onlineRoom?.gameState as Record<string, unknown> | undefined)) {
@@ -2188,6 +2242,58 @@ export const TombolaGame: React.FC<TombolaGameProps> = ({
                     <span className="text-xs text-stone-300">gettoni</span>
                   </div>
                 </div>
+
+                {/* Selettore rapido Numero di Giocatori al Tavolo in Locale (da 2 a 12 Giocatori) */}
+                {!isOnline && onSetLocalPlayerCount && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-black/30 border border-emerald-900/70">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-100">
+                        <Users className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>Giocatori al tavolo ({players.length} / 12)</span>
+                      </div>
+                      <div className="text-[11px] text-stone-300">
+                        Tu + {players.length - 1} {players.length - 1 === 1 ? 'avversario CPU' : 'avversari CPU'} (ciascuno acquista cartelle e aumenta il montepremi)
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={players.length <= 2}
+                        onClick={() => onSetLocalPlayerCount(players.length - 1)}
+                        className="w-8 h-8 rounded-lg bg-stone-900 hover:bg-stone-800 disabled:opacity-35 border border-stone-700 flex items-center justify-center text-stone-100 cursor-pointer"
+                        aria-label="Rimuovi un giocatore CPU"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {[2, 4, 6, 8, 10, 12].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => onSetLocalPlayerCount(cnt)}
+                            className={`px-2 py-1 rounded-md text-xs font-mono-num font-bold transition-colors cursor-pointer ${
+                              players.length === cnt
+                                ? 'bg-amber-500 text-stone-950'
+                                : 'bg-stone-900/90 border border-stone-700 text-stone-300 hover:border-amber-500/60'
+                            }`}
+                          >
+                            {cnt}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={players.length >= 12}
+                        onClick={() => onSetLocalPlayerCount(players.length + 1)}
+                        className="w-8 h-8 rounded-lg bg-stone-900 hover:bg-stone-800 disabled:opacity-35 border border-stone-700 flex items-center justify-center text-stone-100 cursor-pointer"
+                        aria-label="Aggiungi un giocatore CPU"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Controllo Acquisto Cartelle Personali */}
                 <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-black/30 border border-emerald-900/70">

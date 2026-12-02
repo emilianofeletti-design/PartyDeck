@@ -2145,12 +2145,19 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
             selectedSourceDef &&
             selectedTargetDef && (
               <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-emerald-950/45 border border-emerald-600/50 text-xs">
-                <div className="flex flex-wrap items-center gap-2.5 text-emerald-100">
+                <div className="flex flex-wrap items-center gap-2 text-emerald-100">
                   <span>
                     <strong className="text-amber-300">{selectedSourceDef.shortName}</strong> →{' '}
                     <strong className="text-emerald-300">{selectedTargetDef.shortName}</strong>
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setManeuverAmount(1)}
+                      className="px-1.5 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num text-[10px] font-bold text-stone-300 cursor-pointer"
+                    >
+                      Min
+                    </button>
                     <button
                       type="button"
                       onClick={() => setManeuverAmount((prev) => Math.max(1, prev - 1))}
@@ -2164,7 +2171,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       max={Math.max(1, selectedSourceArmies - 1)}
                       value={maneuverAmount}
                       onChange={(e) => setManeuverAmount(Number(e.target.value))}
-                      className="w-20 sm:w-28 accent-emerald-400 cursor-pointer"
+                      className="w-16 sm:w-28 accent-emerald-400 cursor-pointer"
                     />
                     <button
                       type="button"
@@ -2176,6 +2183,13 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       className="w-7 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num font-bold text-stone-200 cursor-pointer"
                     >
                       +1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManeuverAmount(Math.max(1, selectedSourceArmies - 1))}
+                      className="px-1.5 h-7 rounded bg-stone-900 border border-emerald-500/60 font-mono-num text-[10px] font-bold text-emerald-300 cursor-pointer"
+                    >
+                      Max
                     </button>
                   </div>
                   <span className="font-mono-num font-bold text-amber-300">
@@ -2391,7 +2405,14 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                     <span className="text-amber-200 font-semibold text-[11px]">
                       Avanza in {TERRITORY_MAP[game.pendingConquest.toId]?.shortName}:
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setFullscreenConquestCount(game.pendingConquest!.minArmies)}
+                        className="px-1.5 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num text-[10px] font-bold text-stone-300 cursor-pointer"
+                      >
+                        Min
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -2403,7 +2424,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       >
                         -1
                       </button>
-                      <span className="font-mono-num font-bold text-amber-300 px-1.5">
+                      <span className="font-mono-num font-bold text-amber-300 px-1">
                         {fullscreenConquestCount} arm.
                       </span>
                       <button
@@ -2419,8 +2440,15 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setFullscreenConquestCount(game.pendingConquest!.maxArmies)}
+                        className="px-1.5 h-7 rounded bg-stone-900 border border-amber-500/60 font-mono-num text-[10px] font-bold text-amber-300 cursor-pointer"
+                      >
+                        Max
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleConfirmConquestMove(fullscreenConquestCount)}
-                        className="px-3 py-1 rounded brass-plaque text-[11px] font-bold cursor-pointer"
+                        className="px-3 py-1 rounded brass-plaque text-[11px] font-bold cursor-pointer ml-0.5"
                       >
                         Conferma
                       </button>
@@ -2438,7 +2466,14 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                       <span className="text-emerald-200 text-[11px]">
                         {selectedSourceDef.shortName} → {selectedTargetDef.shortName}:
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setManeuverAmount(1)}
+                          className="px-1.5 h-7 rounded bg-stone-900 border border-stone-700 font-mono-num text-[10px] font-bold text-stone-300 cursor-pointer"
+                        >
+                          Min
+                        </button>
                         <button
                           type="button"
                           onClick={() => setManeuverAmount((prev) => Math.max(1, prev - 1))}
@@ -2462,8 +2497,15 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                         </button>
                         <button
                           type="button"
+                          onClick={() => setManeuverAmount(Math.max(1, selectedSourceArmies - 1))}
+                          className="px-1.5 h-7 rounded bg-stone-900 border border-emerald-500/60 font-mono-num text-[10px] font-bold text-emerald-300 cursor-pointer"
+                        >
+                          Max
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleConfirmStrategicManeuver()}
-                          className="px-3 py-1 rounded bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
+                          className="px-3 py-1 rounded bg-emerald-600 text-white font-bold text-[11px] cursor-pointer ml-0.5"
                         >
                           Sposta e Chiudi
                         </button>
@@ -2572,7 +2614,14 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                 <span className="text-amber-200 font-semibold">
                   Avanza in {TERRITORY_MAP[game.pendingConquest.toId]?.shortName}:
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFullscreenConquestCount(game.pendingConquest!.minArmies)}
+                    className="px-2 h-8 rounded bg-stone-900 border border-stone-700 font-mono-num text-[11px] font-bold text-stone-300 cursor-pointer"
+                  >
+                    Min
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -2584,7 +2633,7 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                   >
                     -1
                   </button>
-                  <span className="font-mono-num font-bold text-amber-300 px-1.5">
+                  <span className="font-mono-num font-bold text-amber-300 px-1">
                     {fullscreenConquestCount} arm.
                   </span>
                   <button
@@ -2600,8 +2649,15 @@ export const RisicoGame: React.FC<RisicoGameProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setFullscreenConquestCount(game.pendingConquest!.maxArmies)}
+                    className="px-2 h-8 rounded bg-stone-900 border border-amber-500/60 font-mono-num text-[11px] font-bold text-amber-300 cursor-pointer"
+                  >
+                    Max
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleConfirmConquestMove(fullscreenConquestCount)}
-                    className="px-3.5 py-1.5 rounded-lg brass-plaque text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg brass-plaque text-xs font-bold cursor-pointer ml-0.5"
                   >
                     Conferma
                   </button>

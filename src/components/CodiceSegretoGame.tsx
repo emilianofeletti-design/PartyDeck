@@ -695,10 +695,10 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
         </div>
       )}
 
-      {/* Team Scoreboard & Active Turn Banner: 2-col compact on mobile, 12-col on desktop */}
-      <div className="grid grid-cols-2 md:grid-cols-12 gap-2 sm:gap-4">
+      {/* Team Scoreboard & Active Turn Banner: ultra-compact on mobile, 12-col on desktop */}
+      <div className="grid grid-cols-2 md:grid-cols-12 gap-1.5 sm:gap-4">
         <div
-          className={`md:col-span-4 px-2.5 py-2 sm:p-4 rounded-xl border transition-all ${
+          className={`md:col-span-4 px-2.5 py-1.5 sm:p-4 rounded-xl border transition-all ${
             activeTeam === 'RED' && !winnerTeam
               ? 'bg-red-950/55 border-red-400 shadow-[0_0_20px_rgba(239,68,68,0.2)]'
               : 'wood-walnut-frame'
@@ -708,12 +708,12 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             <span className="text-xs sm:text-sm font-display font-bold text-red-300 truncate">
               <span className="hidden sm:inline">Agenti </span>Rossa
             </span>
-            <span className="text-base sm:text-lg font-mono-num font-extrabold text-red-200 shrink-0">
+            <span className="text-sm sm:text-lg font-mono-num font-extrabold text-red-200 shrink-0">
               {redRemaining}
               <span className="hidden sm:inline text-xs font-normal"> rim.</span>
             </span>
           </div>
-          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 truncate">
+          <div className="hidden sm:block text-xs text-stone-300 mt-0.5 truncate">
             {redTeam.length > 0 ? redTeam.map((p) => p.name).join(', ') : 'Operativi Rossi'}
           </div>
           {isOnline && (
@@ -724,7 +724,7 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
         </div>
 
         <div
-          className={`md:col-span-4 md:order-3 px-2.5 py-2 sm:p-4 rounded-xl border transition-all ${
+          className={`md:col-span-4 md:order-3 px-2.5 py-1.5 sm:p-4 rounded-xl border transition-all ${
             activeTeam === 'BLUE' && !winnerTeam
               ? 'bg-blue-950/55 border-blue-400 shadow-[0_0_20px_rgba(59,130,246,0.2)]'
               : 'wood-walnut-frame'
@@ -734,12 +734,12 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
             <span className="text-xs sm:text-sm font-display font-bold text-blue-300 truncate">
               <span className="hidden sm:inline">Agenti </span>Blu
             </span>
-            <span className="text-base sm:text-lg font-mono-num font-extrabold text-blue-200 shrink-0">
+            <span className="text-sm sm:text-lg font-mono-num font-extrabold text-blue-200 shrink-0">
               {blueRemaining}
               <span className="hidden sm:inline text-xs font-normal"> rim.</span>
             </span>
           </div>
-          <div className="text-[11px] sm:text-xs text-stone-300 mt-0.5 truncate">
+          <div className="hidden sm:block text-xs text-stone-300 mt-0.5 truncate">
             {blueTeam.length > 0 ? blueTeam.map((p) => p.name).join(', ') : 'Operativi Blu'}
           </div>
           {isOnline && (
@@ -749,11 +749,13 @@ export const CodiceSegretoGame: React.FC<CodiceSegretoGameProps> = ({
           )}
         </div>
 
-        <div className="col-span-2 md:col-span-4 md:order-2 px-2.5 py-2 sm:p-4 rounded-xl wood-walnut-frame flex flex-col justify-center text-center">
-          <div className="text-[11px] sm:text-xs font-mono-num font-bold text-amber-400">
+        <div className="col-span-2 md:col-span-4 md:order-2 px-2.5 py-1.5 sm:p-4 rounded-xl wood-walnut-frame flex flex-col justify-center text-center">
+          <div className="hidden sm:block text-xs font-mono-num font-bold text-amber-400">
             TURNO: {activeTeam === 'RED' ? 'SQUADRA ROSSA' : 'SQUADRA BLU'}
           </div>
-          <div className="text-[11px] sm:text-xs text-stone-200 mt-0.5 leading-snug">{statusMessage}</div>
+          <div className="text-[11px] sm:text-xs text-stone-200 sm:mt-0.5 leading-snug truncate sm:whitespace-normal">
+            {statusMessage}
+          </div>
         </div>
       </div>
 

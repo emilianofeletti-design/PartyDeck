@@ -44,7 +44,7 @@
         },
         "memberUids": {
           "type": "array",
-          "description": "Bounded list of up to 8 active player UIDs in the room."
+          "description": "Bounded list of up to 12 active player UIDs in the room."
         },
         "gameState": {
           "type": "object",
@@ -173,7 +173,7 @@
   "firestore": {
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/Room" },
-      "description": "Multiplayer room documents holding room metadata, bounded memberUids (<= 8), and active gameState."
+      "description": "Multiplayer room documents holding room metadata, bounded memberUids (<= 12), and active gameState."
     },
     "/rooms/{roomId}/members/{memberId}": {
       "schema": { "$ref": "#/entities/RoomMember" },

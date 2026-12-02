@@ -56,8 +56,21 @@ class TabletopSoundEngine {
     };
   }
 
+  // Feedback aptico (vibrazione su smartphone supportati quando l'audio non è disattivato)
+  public vibrate(pattern: number | number[] = 16): void {
+    if (this.muted || typeof navigator === 'undefined') return;
+    try {
+      if ('vibrate' in navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore on unsupported browsers/devices
+    }
+  }
+
   // Suono del Panariello di vimini + estrazione cilindretto di legno
   public playPanarielloShake(): void {
+    this.vibrate([18, 40, 24]);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -98,6 +111,7 @@ class TabletopSoundEngine {
 
   // Suono fagiolo / gettone posato sulla cartella
   public playTokenPlace(): void {
+    this.vibrate(14);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -119,6 +133,7 @@ class TabletopSoundEngine {
 
   // Suono lancio dei dadi sul vassoio in legno e feltro
   public playDiceRoll(): void {
+    this.vibrate([22, 35, 28]);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -145,6 +160,7 @@ class TabletopSoundEngine {
 
   // Suono flip carta e timbro su cartoncino
   public playCardFlip(): void {
+    this.vibrate(16);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -166,6 +182,7 @@ class TabletopSoundEngine {
 
   // Fanfara di premio (Ambo, Terna, Quaterna, Cinquina, Tombola o Vittoria)
   public playPrizeFanfare(): void {
+    this.vibrate([45, 50, 75]);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -191,6 +208,7 @@ class TabletopSoundEngine {
 
   // Rintocco campana veneziana / clessidra
   public playBellChime(): void {
+    this.vibrate(25);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -212,6 +230,7 @@ class TabletopSoundEngine {
 
   // Tintinnio gettone metallico (acquisto cartella / incasso premio)
   public playCoinClink(): void {
+    this.vibrate(15);
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -248,6 +267,26 @@ class TabletopSoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.2);
+  }
+
+  // Pop vivace per le Reazioni Rapide da Tavolo
+  public playReactionPop(): void {
+    this.vibrate([18, 25, 18]);
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(540, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.09);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
   }
 }
 
